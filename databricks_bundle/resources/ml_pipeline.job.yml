@@ -1,0 +1,132 @@
+# Lakeflow Job: EDA -> Feature Store -> Train/Register -> Quality Gate -> Batch Score.
+# Real-time deployment is intentionally a separate Azure ML release stage.
+resources:
+  jobs:
+    mlops_workshop_pipeline:
+      name: "[${bundle.target}] mlops-workshop-training-pipeline"
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      tags:
+        workshop: databricks-azureml-mlops
+        target: ${bundle.target}
+
+      job_clusters:
+        - job_cluster_key: workshop_cluster
+          new_cluster:
+            spark_version: ${var.spark_version}
+            node_type_id: ${var.node_type_id}
+            num_workers: 0
+            data_security_mode: SINGLE_USER
+            spark_conf:
+              spark.databricks.cluster.profile: singleNode
+              spark.master: "local[*]"
+            custom_tags:
+              workshop: databricks-azureml-mlops
+              ResourceClass: SingleNode
+            spark_env_vars:
+              AZURE_TENANT_ID: ${var.azure_tenant_id}
+              AZURE_CLIENT_ID: ${var.azure_client_id}
+              AZURE_SUBSCRIPTION_ID: ${var.azure_subscription_id}
+              AZURE_RESOURCE_GROUP: ${var.azure_resource_group}
+              AZUREML_WORKSPACE_NAME: ${var.azureml_workspace_name}
+              AZUREML_TRACKING_URI: ${var.azureml_tracking_uri}
+              MLFLOW_TRACKING_URI: ${var.azureml_tracking_uri}
+              MLFLOW_TRACKING_TOKEN: "{{secrets/${var.azure_client_secret_scope}/${var.azureml_tracking_token_secret_key}}}"
+              MLFLOW_RUN_ID: ${var.mlflow_run_id}
+              WORKSHOP_CATALOG: ${var.catalog_name}
+              WORKSHOP_SCHEMA: ${var.schema_name}
+              DATASET_SOURCE: ${var.dataset_source}
+              MODEL_NAME: ${var.model_name}
+              MLFLOW_EXPERIMENT_NAME: mlops-workshop-${bundle.target}
+              QUALITY_GATE_MIN_ACCURACY: ${var.quality_gate_min_accuracy}
+              QUALITY_GATE_MIN_F1: ${var.quality_gate_min_f1}
+              QUALITY_GATE_MIN_ROC_AUC: ${var.quality_gate_min_roc_auc}
+
+      tasks:
+        - task_key: exploratory_data_analysis
+          job_cluster_key: workshop_cluster
+          libraries:
+            - whl: ../dist/*.whl
+            - pypi:
+                package: azureml-mlflow>=1.62,<2.0
+            - pypi:
+                package: azure-ai-ml>=1.34,<2.0
+            - pypi:
+                package: azure-identity>=1.25,<2.0
+            - pypi:
+                package: matplotlib>=3.8,<4.0
+            - pypi:
+                package: seaborn>=0.13,<1.0
+          notebook_task:
+            notebook_path: ../notebooks/00_eda.py
+            base_parameters:
+              orchestration_attempt: "{{job.run_id}}-{{task.execution_count}}"
+
+        - task_key: feature_engineering
+          job_cluster_key: workshop_cluster
+          depends_on:
+            - task_key: exploratory_data_analysis
+          libraries:
+            - whl: ../dist/*.whl
+            - pypi:
+                package: azureml-mlflow>=1.62,<2.0
+            - pypi:
+                package: azure-ai-ml>=1.34,<2.0
+            - pypi:
+                package: azure-identity>=1.25,<2.0
+          notebook_task:
+            notebook_path: ../notebooks/01_data_prep.py
+            base_parameters:
+              orchestration_attempt: "{{job.run_id}}-{{task.execution_count}}"
+
+        - task_key: train_and_register
+          job_cluster_key: workshop_cluster
+          depends_on:
+            - task_key: feature_engineering
+          libraries:
+            - whl: ../dist/*.whl
+            - pypi:
+                package: azureml-mlflow>=1.62,<2.0
+            - pypi:
+                package: azure-ai-ml>=1.34,<2.0
+            - pypi:
+                package: azure-identity>=1.25,<2.0
+          notebook_task:
+            notebook_path: ../notebooks/02_train_and_register.py
+            base_parameters:
+              orchestration_attempt: "{{job.run_id}}-{{task.execution_count}}"
+
+        - task_key: evaluate_gate
+          job_cluster_key: workshop_cluster
+          depends_on:
+            - task_key: train_and_register
+          libraries:
+            - whl: ../dist/*.whl
+            - pypi:
+                package: azureml-mlflow>=1.62,<2.0
+            - pypi:
+                package: azure-ai-ml>=1.34,<2.0
+            - pypi:
+                package: azure-identity>=1.25,<2.0
+          notebook_task:
+            notebook_path: ../notebooks/03_evaluate_gate.py
+            base_parameters:
+              orchestration_attempt: "{{job.run_id}}-{{task.execution_count}}"
+
+        - task_key: batch_score
+          job_cluster_key: workshop_cluster
+          depends_on:
+            - task_key: evaluate_gate
+          libraries:
+            - whl: ../dist/*.whl
+            - pypi:
+                package: azureml-mlflow>=1.62,<2.0
+            - pypi:
+                package: azure-ai-ml>=1.34,<2.0
+            - pypi:
+                package: azure-identity>=1.25,<2.0
+          notebook_task:
+            notebook_path: ../notebooks/04_batch_score.py
+            base_parameters:
+              orchestration_attempt: "{{job.run_id}}-{{task.execution_count}}"

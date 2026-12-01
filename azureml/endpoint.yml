@@ -1,0 +1,7 @@
+$schema: https://azuremlschemas.azureedge.net/latest/managedOnlineEndpoint.schema.json
+name: mlops-workshop-endpoint
+description: Managed endpoint for the Databricks-trained MLflow classifier.
+auth_mode: aad_token
+tags:
+  solution: databricks-azureml-mlops
+  environment: workshop

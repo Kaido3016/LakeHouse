@@ -1,0 +1,118 @@
+name: Deploy workshop
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Databricks bundle target and GitHub environment
+        type: choice
+        options: [dev, prod]
+        default: dev
+      endpoint_name:
+        description: Azure ML endpoint name
+        default: mlops-workshop-endpoint
+      deploy_infrastructure:
+        description: Reconcile Bicep infrastructure before the ML release
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: mlops-workshop-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}
+    env:
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+      AZUREML_WORKSPACE_NAME: ${{ vars.AZUREML_WORKSPACE_NAME }}
+      DATABRICKS_HOST: ${{ vars.DATABRICKS_HOST }}
+      DATABRICKS_AUTH_TYPE: ${{ vars.DATABRICKS_AUTH_TYPE }}
+      DATABRICKS_CLIENT_ID: ${{ vars.DATABRICKS_CLIENT_ID }}
+      DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+      DATABRICKS_CATALOG: ${{ vars.DATABRICKS_CATALOG }}
+      MODEL_NAME: mlops-workshop-classifier
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Install project
+        run: pip install -e '.[azure,eda,dev]'
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      # Databricks documentation recommends pinning the setup action.
+      - uses: databricks/setup-cli@v0.9.0
+
+      - name: Reconcile infrastructure
+        if: ${{ inputs.deploy_infrastructure }}
+        run: |
+          az deployment sub create --location eastus2 \
+            --template-file infra/main.bicep \
+            --parameters infra/parameters/workshop.bicepparam
+
+      - name: Resolve Azure ML tracking URI
+        id: aml
+        run: |
+          tracking_uri=$(python - <<'PY'
+          import os
+          from azure.ai.ml import MLClient
+          from azure.identity import AzureCliCredential
+
+          subscription_id = os.environ["AZURE_SUBSCRIPTION_ID"]
+          client = MLClient(
+              AzureCliCredential(subscription=subscription_id),
+              subscription_id,
+              os.environ["AZURE_RESOURCE_GROUP"],
+              os.environ["AZUREML_WORKSPACE_NAME"],
+          )
+          print(client.workspaces.get(os.environ["AZUREML_WORKSPACE_NAME"]).mlflow_tracking_uri)
+          PY
+          )
+          echo "tracking_uri=$tracking_uri" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare short-lived workshop authentication
+        id: workshop-auth
+        run: |
+          run_id=$(python scripts/prepare_workshop_auth.py \
+            --tracking-uri '${{ steps.aml.outputs.tracking_uri }}' \
+            --subscription-id "$AZURE_SUBSCRIPTION_ID" \
+            --experiment 'mlops-workshop-${{ inputs.target }}')
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+
+      - name: Validate and deploy Databricks bundle
+        working-directory: databricks_bundle
+        run: |
+          bundle_vars="catalog_name=$DATABRICKS_CATALOG,azure_subscription_id=$AZURE_SUBSCRIPTION_ID,azure_tenant_id=$AZURE_TENANT_ID,azure_resource_group=$AZURE_RESOURCE_GROUP,azureml_workspace_name=$AZUREML_WORKSPACE_NAME,azureml_tracking_uri=${{ steps.aml.outputs.tracking_uri }},mlflow_run_id=${{ steps.workshop-auth.outputs.run_id }},model_name=$MODEL_NAME"
+          databricks bundle validate -t '${{ inputs.target }}' --var "$bundle_vars"
+          databricks bundle deploy -t '${{ inputs.target }}' --var "$bundle_vars"
+          databricks bundle run mlops_workshop_pipeline -t '${{ inputs.target }}' --var "$bundle_vars"
+
+      - name: Deploy quality-approved model
+        run: |
+          python scripts/deploy_endpoint.py \
+            --subscription-id "$AZURE_SUBSCRIPTION_ID" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --workspace "$AZUREML_WORKSPACE_NAME" \
+            --model-name "$MODEL_NAME" \
+            --endpoint '${{ inputs.endpoint_name }}'
+
+      - name: Smoke test
+        run: |
+          python scripts/smoke_test.py \
+            --subscription-id "$AZURE_SUBSCRIPTION_ID" \
+            --resource-group "$AZURE_RESOURCE_GROUP" \
+            --workspace "$AZUREML_WORKSPACE_NAME" \
+            --endpoint '${{ inputs.endpoint_name }}' \
+            --request samples/endpoint-request.json

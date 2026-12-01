@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Lakehouse to Live Endpoint · Client Architecture Brief</title>
+<style>
+  :root{
+    /* ---- RECOLOR THIS BLOCK PER CUSTOMER (see references/brand-color-extraction.md) ---- */
+    --bg:#f3f7fb;--panel:#ffffff;--ink:#0b1f33;--muted:#52657a;--faint:#7e91a6;
+    --line:#dfe8f2;--line-strong:#c8d7e6;
+    --accent:#0078d4;--accent-soft:#e8f3ff;
+    --teal:#008272;--teal-soft:#e4f5f2;
+    --amber:#d47a00;--amber-soft:#fff1d6;
+    --violet:#5c2d91;--violet-soft:#f1eafa;
+    --rose:#ff3621;--green:#107c10;--green-soft:#e5f4e5;
+    --gray:#676879;--gray-soft:#eef0ee;
+    --code:#180f12;
+    /* ---- end recolor block ---- */
+    --shadow:0 1px 2px rgba(40,10,20,.05),0 8px 24px rgba(40,10,20,.07);
+    --shadow-sm:0 1px 2px rgba(40,10,20,.06);
+    --radius:14px;
+    --mono:"SF Mono",ui-monospace,"JetBrains Mono","Cascadia Code",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;
+    --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:16px;line-height:1.62;-webkit-font-smoothing:antialiased}
+  a{color:var(--accent);text-decoration:none}
+  a:hover{text-decoration:underline}
+
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;background:linear-gradient(90deg,var(--accent),var(--rose));transition:width .1s ease-out}
+
+  .shell{display:grid;grid-template-columns:284px minmax(0,1fr);max-width:1320px;margin:0 auto}
+  aside{position:sticky;top:0;height:100vh;overflow-y:auto;padding:30px 22px 60px;border-right:1px solid var(--line);background:linear-gradient(180deg,#fbf9f7,#f5f0ef)}
+  .brand{display:flex;align-items:center;gap:11px;margin-bottom:6px}
+  .brand .logo{width:38px;height:38px;border-radius:10px;flex:0 0 auto;background:linear-gradient(135deg,var(--accent),var(--rose) 55%,var(--rose));box-shadow:0 6px 16px rgba(0,0,0,.25);position:relative}
+  .brand .logo::after{content:"";position:absolute;inset:9px;border:2px solid rgba(255,255,255,.9);border-radius:50%;border-right-color:transparent;border-bottom-color:transparent;transform:rotate(45deg)}
+  .brand h1{font-size:15px;margin:0;letter-spacing:.2px}
+  .brand .sub{font-size:11.5px;color:var(--faint);font-family:var(--mono)}
+  nav{margin-top:22px}
+  nav .grp{font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--faint);margin:18px 0 7px;font-weight:700}
+  nav a{display:flex;gap:9px;align-items:baseline;padding:5px 10px;border-radius:8px;color:var(--muted);font-size:13.5px;line-height:1.35;transition:all .12s}
+  nav a .n{font-family:var(--mono);font-size:11px;color:var(--faint);min-width:15px}
+  nav a:hover{background:#fff;color:var(--ink);text-decoration:none}
+  nav a.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+
+  main{padding:0 clamp(20px,4vw,64px) 120px;min-width:0}
+  .wrap{max-width:860px;margin:0 auto}
+
+  header.hero{padding:72px 0 30px}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;font-family:var(--mono);font-size:12px;color:var(--accent);background:var(--accent-soft);padding:5px 12px;border-radius:30px;margin-bottom:22px}
+  .eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:pulse 2.4s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  h1.title{font-family:var(--serif);font-size:clamp(34px,5.4vw,54px);line-height:1.05;margin:0 0 18px;letter-spacing:-.5px;font-weight:600}
+  h1.title em{font-style:italic;color:var(--accent)}
+  .lede{font-size:19px;color:var(--muted);max-width:680px;line-height:1.55}
+  .meta-row{display:flex;flex-wrap:wrap;gap:10px;margin-top:30px}
+  .meta-pill{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--muted);background:var(--panel);border:1px solid var(--line);padding:7px 13px;border-radius:30px;box-shadow:var(--shadow-sm)}
+  .meta-pill b{color:var(--ink);font-weight:600}
+
+  section{padding:46px 0;border-top:1px solid var(--line)}
+  section:first-of-type{border-top:none}
+  .sec-num{font-family:var(--mono);font-size:12.5px;color:var(--accent);letter-spacing:.08em;font-weight:600}
+  h2{font-family:var(--serif);font-size:clamp(26px,3.4vw,34px);margin:6px 0 14px;font-weight:600;letter-spacing:-.3px}
+  h3{font-size:18.5px;margin:34px 0 10px;font-weight:650;letter-spacing:-.2px}
+  h4{font-size:15px;margin:22px 0 6px;font-weight:650;color:var(--ink)}
+  p{margin:13px 0}
+  .lead-p{font-size:17.5px;color:var(--muted)}
+  strong{font-weight:650;color:var(--ink)}
+  code{font-family:var(--mono);font-size:.86em;background:#f4ecee;color:#3b2a2f;padding:1.5px 6px;border-radius:6px;border:1px solid #e6d8db}
+  ul,ol{margin:13px 0;padding-left:22px}
+  li{margin:7px 0}
+  li::marker{color:var(--accent)}
+
+  .ref{display:inline-flex;align-items:center;gap:5px;font-family:var(--mono);font-size:11.5px;padding:2px 8px 2px 7px;border-radius:7px;border:1px solid var(--line-strong);background:#fff;color:var(--muted);text-decoration:none;line-height:1.7;white-space:nowrap;transition:all .12s;vertical-align:baseline}
+  .ref::before{content:"";width:6px;height:6px;border-radius:2px;background:var(--accent)}
+  .ref:hover{border-color:var(--accent);color:var(--accent);text-decoration:none}
+  .ref.cpt::before{background:var(--teal);border-radius:50%}
+  .ref.cpt:hover{border-color:var(--teal);color:var(--teal)}
+  .refbar{display:flex;flex-wrap:wrap;gap:7px;margin:16px 0 4px;padding:12px 14px;background:linear-gradient(180deg,#fdfaf9,#f6efee);border:1px dashed var(--line-strong);border-radius:12px}
+  .refbar .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--faint);font-weight:700;align-self:center;margin-right:4px}
+
+  .note{display:flex;gap:13px;padding:15px 17px;border-radius:12px;margin:20px 0;font-size:14.5px;background:var(--accent-soft);border:1px solid #f0d3de;color:#5c0526}
+  .note .ic{flex:0 0 auto;font-size:17px;line-height:1.4}
+  .note.teal{background:var(--teal-soft);border-color:#e3cdb9;color:#573719}
+  .note.amber{background:var(--amber-soft);border-color:#efd9ae;color:#7a4f0d}
+  .note.violet{background:var(--violet-soft);border-color:#e2c3d2;color:#4a1f34}
+
+  .cards{display:grid;gap:16px;margin:22px 0}
+  .cards.c3{grid-template-columns:repeat(3,1fr)}
+  .cards.c2{grid-template-columns:repeat(2,1fr)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px 18px 16px;box-shadow:var(--shadow-sm)}
+  .card .ct{display:flex;align-items:center;gap:9px;font-weight:650;font-size:15px;margin-bottom:4px}
+  .card .badge{font-family:var(--mono);font-size:10.5px;padding:2px 7px;border-radius:5px;color:#fff}
+  .card p{margin:6px 0 0;font-size:13.6px;color:var(--muted)}
+  .card ul{margin:6px 0 0;padding-left:18px;font-size:13.6px;color:var(--muted)}
+  .card li{margin:4px 0}
+  .card.wr{border-top:3px solid var(--amber)} .badge.wr{background:var(--amber)}
+  .card.cp{border-top:3px solid var(--violet)} .badge.cp{background:var(--violet)}
+  .card.rd{border-top:3px solid var(--teal)} .badge.rd{background:var(--teal)}
+  .card.ac{border-top:3px solid var(--accent)} .badge.ac{background:var(--accent)}
+  .card.gr{border-top:3px solid var(--green)} .badge.gr{background:var(--green)}
+
+  figure{margin:26px 0;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px 20px 12px;box-shadow:var(--shadow);overflow:hidden}
+  figcaption{font-size:12.8px;color:var(--faint);text-align:center;margin-top:12px;padding-top:11px;border-top:1px solid var(--line);font-style:italic}
+  figcaption b{font-style:normal;color:var(--muted)}
+  figure.wide{width:calc(100% + 120px);margin-left:-60px;margin-right:-60px;max-width:none}
+  figure img{display:block;width:100%;height:auto;border-radius:10px}
+
+  pre.arch{background:var(--code);color:#f1e6e9;font-family:var(--mono);font-size:12.5px;line-height:1.7;border-radius:var(--radius);padding:22px 24px;overflow-x:auto;margin:22px 0;box-shadow:var(--shadow)}
+  pre.arch .dim{color:#9c8285}
+  pre.arch .hi{color:#ff9fc1}
+  pre.arch .gr{color:#8be3a6}
+  pre.arch .am{color:#f0c674}
+  pre.arch .vi{color:#e6b3d6}
+  pre.arch .ro{color:#f5a3a3}
+
+  .tbl-wrap{overflow-x:auto;margin:22px 0;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow-sm)}
+  table{border-collapse:collapse;width:100%;font-size:13.6px;background:var(--panel)}
+  th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+  thead th{background:#f7f1f0;color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+  tbody tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:#fdf8f7}
+  td.id{font-family:var(--mono);font-size:12px;white-space:nowrap;color:var(--accent)}
+  .st{display:inline-block;font-size:10.5px;font-weight:700;padding:2px 8px;border-radius:20px;font-family:var(--mono)}
+  .st.new{background:var(--green-soft);color:var(--green)}
+  .st.ext{background:var(--accent-soft);color:var(--accent)}
+  .st.unch{background:var(--gray-soft);color:var(--gray)}
+  .st.dev{background:var(--amber-soft);color:var(--amber)}
+
+  .flowline{display:flex;align-items:stretch;gap:0;flex-wrap:wrap;margin:24px 0}
+  .flowstep{flex:1 1 0;min-width:140px;background:var(--panel);border:1px solid var(--line);padding:14px 16px;position:relative;box-shadow:var(--shadow-sm)}
+  .flowstep:first-child{border-radius:12px 0 0 12px}
+  .flowstep:last-child{border-radius:0 12px 12px 0}
+  .flowstep .s{font-family:var(--mono);font-size:11px;color:var(--accent)}
+  .flowstep .t{font-weight:650;font-size:14px;margin:3px 0}
+  .flowstep .d{font-size:12.5px;color:var(--muted)}
+  .flowstep:not(:last-child)::after{content:"\2192";position:absolute;right:-11px;top:50%;transform:translateY(-50%);z-index:2;color:var(--accent);font-size:18px;background:var(--bg);width:22px;text-align:center}
+
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:24px 0}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:15px 16px;box-shadow:var(--shadow-sm)}
+  .stat .v{font-family:var(--serif);font-size:25px;font-weight:600;letter-spacing:-.5px;line-height:1}
+  .stat .k{font-size:11.5px;color:var(--faint);margin-top:6px;text-transform:uppercase;letter-spacing:.05em}
+
+  .qbox{background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:12px;padding:18px 20px;margin:18px 0;box-shadow:var(--shadow-sm)}
+  .qbox .qh{display:flex;align-items:baseline;gap:10px;font-weight:700;font-size:16px}
+  .qbox .qn{font-family:var(--mono);font-size:12px;color:#fff;background:var(--accent);border-radius:6px;padding:2px 8px;flex:0 0 auto}
+  .qbox .ask{font-size:13.5px;color:var(--muted);margin:8px 0 2px}
+
+  .term{border-bottom:1px dotted var(--line-strong);cursor:help}
+  .term:hover,.term:focus{border-bottom-color:var(--accent);outline:none}
+  #gloss-pop{position:fixed;z-index:9999;left:0;top:0;max-width:300px;width:max-content;background:var(--code);color:#f3e7ea;font-family:var(--sans);font-size:12.5px;font-weight:400;line-height:1.5;letter-spacing:0;text-align:left;padding:10px 13px;border-radius:11px;box-shadow:0 8px 28px rgba(30,5,15,.35);opacity:0;visibility:hidden;transform:translateY(4px);transition:opacity .14s ease,transform .14s ease;pointer-events:none}
+  #gloss-pop.show{opacity:1;visibility:visible;transform:translateY(0)}
+  #gloss-pop::after{content:"";position:absolute;left:var(--ax,50%);transform:translateX(-50%);border:6px solid transparent}
+  #gloss-pop.top::after{top:100%;border-top-color:var(--code)}
+  #gloss-pop.bottom::after{bottom:100%;border-bottom-color:var(--code)}
+  @media(max-width:980px){#gloss-pop{max-width:230px}}
+
+  .divider{border:none;border-top:1px solid var(--line);margin:30px 0}
+
+  footer{border-top:1px solid var(--line);padding:40px 0 10px;color:var(--faint);font-size:13px}
+  footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px}
+
+  @media(max-width:980px){
+    .shell{grid-template-columns:1fr}
+    aside{display:none}
+    .cards.c3,.cards.c2{grid-template-columns:1fr}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    figure.wide{width:100%;margin-left:0;margin-right:0}
+  }
+  .brand .product-icons{display:flex;align-items:center;gap:7px}
+  .brand .product-icons img{width:30px;height:30px;object-fit:contain}
+  .diagram-grid{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;align-items:center;gap:14px;padding:18px 6px}
+  .diagram-stack{display:grid;gap:12px}
+  .diagram-node{background:#fff;border:1px solid var(--line);border-radius:14px;padding:15px;text-align:center;box-shadow:var(--shadow-sm);min-height:132px;display:flex;flex-direction:column;justify-content:center;align-items:center}
+  .diagram-node img{width:52px;height:52px;object-fit:contain;margin-bottom:9px}
+  .diagram-node b{font-size:14px}
+  .diagram-node small{font-size:11.5px;color:var(--muted);line-height:1.35;margin-top:5px}
+  .diagram-arrow{font-size:25px;color:var(--accent);font-weight:700;text-align:center}
+  .live{display:inline-flex;align-items:center;gap:7px;color:var(--green);font-weight:650}
+  .live::before{content:'';width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 4px var(--green-soft)}
+  .logo-strip{display:flex;gap:24px;align-items:center;flex-wrap:wrap;margin:24px 0}
+  .logo-item{display:flex;align-items:center;gap:10px;font-weight:650;color:var(--muted)}
+  .logo-item img{width:46px;height:46px;object-fit:contain}
+  @media(max-width:760px){.diagram-grid{grid-template-columns:1fr}.diagram-arrow{transform:rotate(90deg)}}
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<div class="shell">
+<aside>
+  <div class="brand">
+    <div class="product-icons"><img src="data:image/svg+xml;base64,PHN2ZyBpZD0iYjFlNzE0NzktMjEzOC00NGUwLWFkZjAtMDJmZTlmZWQ1YzFlIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOCIgaGVpZ2h0PSIxOCIgdmlld0JveD0iMCAwIDE4IDE4Ij48cGF0aCBkPSJNMS4xNTUsNC45M3YuNTEyTDksOS44NjhsNy4wMDYtMy45NTcsMCwxLjZMOSwxMS40OTEsMS41NSw3LjI1OGwtLjM5NS4yMlYxMC41NEw5LDE0Ljk1NWw3LjAwNi0zLjk0MiwwLDEuNTg2TDksMTYuNTgxLDEuNTUsMTIuMzQ3bC0uMzk1LjIydi41MTlMOSwxNy41bDcuODQ1LTQuNDE0VjEwLjAyMWwtLjQtLjIxOEw5LDE0LjAzNiwxLjk5MiwxMC4wNTRWOC40NzZMOSwxMi40MTQsMTYuODQ1LDhWNC45NzhsLS40LS4yMTlMOSw4Ljk5MywyLjM1Miw1LjIxNSw5LDEuNDZsNS40NzYsMy4wOTQuNDc5LS4yNjlWMy44NjNMOSwuNVoiIGZpbGw9IiNmZjM2MjEiIC8+PC9zdmc+Cg==" alt="Azure Databricks"><img src="data:image/svg+xml;base64,PHN2ZyBpZD0idXVpZC1lY2YyMGIwYS1hMzczLTQ3NjItODVlMS0xOTVjYTIyZDJmNTQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC1iMjNmNzMyZC01NDk4LTRkZGEtODMwNS1hMzEwZDIzMjI1NzYiIHgxPSIyLjgiIHkxPSIyNDIuMTUiIHgyPSI4LjU0IiB5Mj0iMjQ1LjQ1IiBncmFkaWVudFRyYW5zZm9ybT0idHJhbnNsYXRlKDAgMjU4KSBzY2FsZSgxIC0xKSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iLjQiIHN0b3AtY29sb3I9IiM0ZjQyZmQiIC8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMmMwOGFjIiAvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJ1dWlkLWJjMjkyNzRmLTM5OTQtNDEzNC04NGEzLWQzOGQ4YWYzZWE3YSIgeDE9IjYuMzMiIHkxPSIyNDMuNSIgeDI9IjE2LjA2IiB5Mj0iMjQzLjUiIGdyYWRpZW50VHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAyNTgpIHNjYWxlKDEgLTEpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjOTE4OWY3IiAvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzQxMzVlOSIgLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC00MzBlMmZkNC00MTY1LTQ5OWQtYmFlYi1iMWE5Y2IxNzBiYjAiIHgxPSI3LjYxIiB5MT0iMjQ2LjY3IiB4Mj0iMTUuMjMiIHkyPSIyNDIuNDUiIGdyYWRpZW50VHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAyNTgpIHNjYWxlKDEgLTEpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIuNSIgc3RvcC1jb2xvcj0iIzcyNzRmZiIgLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM0ZjQyZmQiIC8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InV1aWQtYmI4MjAxYjUtYWY2Ny00NDNjLTg1ZDItZDRkYWVhYTY2Yzc3IiB4MT0iMTcuMzgiIHkxPSIyNDUuOSIgeDI9IjEwLjg5IiB5Mj0iMjQ5LjQiIGdyYWRpZW50VHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAyNTgpIHNjYWxlKDEgLTEpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIuNCIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMyYzA4YWMiIC8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InV1aWQtMThhODYyM2YtYzZjOS00MDBjLTkxMWMtMDZiMDE1MDNiMzJiIiB4MT0iMTAuOTQiIHkxPSIyNDcuMTMiIHgyPSIxMC45NCIgeTI9IjI1Ni42MSIgZ3JhZGllbnRUcmFuc2Zvcm09InRyYW5zbGF0ZSgwIDI1OCkgc2NhbGUoMSAtMSkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9Ii41IiBzdG9wLWNvbG9yPSIjNzI3NGZmIiAvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC02Y2FmNmM3ZS0zNTVjLTQ4MzItOTViNy00YTc4ZDY0ZjZiMmIiIHgxPSI2Ljg4IiB5MT0iMjQ5LjQyIiB4Mj0iNi44OCIgeTI9IjI1Ni42MSIgZ3JhZGllbnRUcmFuc2Zvcm09InRyYW5zbGF0ZSgwIDI1OCkgc2NhbGUoMSAtMSkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMyYzA4YWMiIC8+PHN0b3Agb2Zmc2V0PSIuNiIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC1mYTViMjJkMS1iZmIxLTQ5ODUtOWE4ZC00NTdkODllMTgxMjciIHgxPSIuNjkiIHkxPSIyNDUuNDgiIHgyPSI3Ljk4IiB5Mj0iMjQ5Ljg2IiBncmFkaWVudFRyYW5zZm9ybT0idHJhbnNsYXRlKDAgMjU4KSBzY2FsZSgxIC0xKSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48c3RvcCBvZmZzZXQ9Ii41IiBzdG9wLWNvbG9yPSIjNzI3NGZmIiAvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxwYXRoIGQ9Ik05Ljg2LDEzLjg0Yy0uNTMtLjMxLTEuMTktLjMxLTEuNzMsMGwtNC43MywyLjczYy0uMTEuMDYtLjI1LjAyLS4zMS0uMDhsLTEuMTMtMS45NWMtLjA2LS4xMS0uMDItLjI1LjA4LS4zMWwyLjI2LTEuM2MuNi0uMzQsMS4zLS41NCwyLjAzLS41NC4zMywwLC42Ni4wNC45OC4xMy4zMi4wOS42My4yMS45MS4zOGwxLjYzLjk0WiIgZmlsbD0idXJsKCN1dWlkLWIyM2Y3MzJkLTU0OTgtNGRkYS04MzA1LWEzMTBkMjMyMjU3NikiIC8+PHBhdGggZD0iTTE2LjAzLDE0LjU1bC0xLjEzLDEuOTVjLS4wNi4xMS0uMi4xNC0uMzEuMDhsLTIuMTItMS4yMi0yLjYyLTEuNTEtMS42My0uOTRjLS4yOS0uMTctLjYtLjI5LS45MS0uMzgtLjMyLS4wOS0uNjUtLjEzLS45OC0uMTNoNS4zM2MuNzEsMCwxLjQxLjE5LDIuMDMuNTRsMi4yNiwxLjNjLjExLjA2LjE0LjIuMDguMzFaIiBmaWxsPSJ1cmwoI3V1aWQtYmMyOTI3NGYtMzk5NC00MTM0LTg0YTMtZDM4ZDhhZjNlYTdhKSIgLz48cGF0aCBkPSJNMTYuMDMsMTQuNTVsLTEuMTMsMS45NWMtLjA2LjExLS4yLjE0LS4zMS4wOGwtMi4xMi0xLjIyLTIuNjItMS41MS0xLjYzLS45NGMtLjI5LS4xNy0uNi0uMjktLjkxLS4zOC0uMzItLjA5LS42NS0uMTMtLjk4LS4xM2g1LjMzYy43MSwwLDEuNDEuMTksMi4wMy41NGwyLjI2LDEuM2MuMTEuMDYuMTQuMi4wOC4zMVoiIGZpbGw9InVybCgjdXVpZC00MzBlMmZkNC00MTY1LTQ5OWQtYmFlYi1iMWE5Y2IxNzBiYjApIiAvPjxwYXRoIGQ9Ik0xNy43MiwxMS42MmwtMS4xMywxLjk1Yy0uMDYuMTEtLjIuMTQtLjMxLjA4bC0yLjI2LTEuM2MtLjYyLS4zNi0xLjEzLS44Ny0xLjQ4LTEuNDgtLjE3LS4yOS0uMjktLjYtLjM4LS45MS0uMDktLjMyLS4xMy0uNjUtLjEzLS45OHYtMS44OWMwLC42Mi4zMywxLjE5Ljg2LDEuNDlsNC43NCwyLjczYy4xMS4wNi4xNC4yLjA4LjMxWiIgZmlsbD0idXJsKCN1dWlkLWJiODIwMWI1LWFmNjctNDQzYy04NWQyLWQ0ZGFlYWE2NmM3NykiIC8+PHBhdGggZD0iTTEyLjU1LDEwLjg3bC0yLjY3LTQuNjJjLS4zNi0uNjItLjU0LTEuMzEtLjU0LTIuMDNWMS42MmMwLS4xMi4xLS4yMy4yMy0uMjNoMi4yNWMuMTIsMCwuMjMuMS4yMy4yM3Y3LjM1YzAsLjMzLjA0LjY2LjEzLjk4LjA5LjMyLjIxLjYzLjM4LjkxWiIgZmlsbD0idXJsKCN1dWlkLTE4YTg2MjNmLWM2YzktNDAwYy05MTFjLTA2YjAxNTAzYjMyYikiIC8+PHBhdGggZD0iTTYuMTksMS4zOWgyLjI1Yy4xMiwwLC4yMy4xLjIzLjIzdjIuNmMwLC43MS0uMTksMS40MS0uNTQsMi4wMy0uMTcuMjktLjM3LjU1LS42Ljc5cy0uNS40NC0uNzkuNmwtMS42My45NGMuNTMtLjMxLjg2LS44OC44Ni0xLjQ5VjEuNjJjMC0uMTIuMS0uMjIuMjMtLjIyaDBaIiBmaWxsPSJ1cmwoI3V1aWQtNmNhZjZjN2UtMzU1Yy00ODMyLTk1YjctNGE3OGQ2NGY2YjJiKSIgLz48cGF0aCBkPSJNOC4xMiw2LjI1bC0yLjY3LDQuNjJjLS4zNi42Mi0uODcsMS4xMy0xLjQ4LDEuNDhsLTIuMjYsMS4zYy0uMTEuMDYtLjI1LjAyLS4zMS0uMDhsLTEuMTMtMS45NWMtLjA2LS4xMS0uMDMtLjI1LjA4LS4zMWw2LjM3LTMuNjhjLjI5LS4xNy41NS0uMzcuNzktLjZzLjQ0LS41LjYtLjc5WiIgZmlsbD0idXJsKCN1dWlkLWZhNWIyMmQxLWJmYjEtNDk4NS05YThkLTQ1N2Q4OWUxODEyNykiIC8+PC9zdmc+Cg==" alt="Azure Machine Learning"></div>
+    <div><h1>Lakehouse → Endpoint</h1><div class="sub">client architecture · 2026</div></div>
+  </div>
+  <nav>
+    <div class="grp">Orientation</div>
+    <a href="#abstract"><span class="n">§</span> Executive summary</a>
+    <a href="#model"><span class="n">1</span> Operating model</a>
+    <a href="#architecture"><span class="n">2</span> Target architecture</a>
+    <div class="grp">Lifecycle</div>
+    <a href="#features"><span class="n">3</span> Data &amp; feature lifecycle</a>
+    <a href="#release"><span class="n">4</span> Model &amp; release lifecycle</a>
+    <a href="#security"><span class="n">5</span> Identity &amp; security</a>
+    <div class="grp">Delivery</div>
+    <a href="#rollout"><span class="n">6</span> Rollout path</a>
+    <a href="#evidence"><span class="n">7</span> Live evidence</a>
+    <a href="#questions"><span class="n">8</span> Open questions</a>
+    <a href="#glossary"><span class="n">9</span> Glossary</a>
+  </nav>
+</aside>
+<main><div class="wrap">
+<header class="hero">
+  <div class="eyebrow"><span class="dot"></span>Verified reference implementation</div>
+  <h1 class="title">From governed features<br>to a <em>live Azure endpoint</em></h1>
+  <p class="lede">A complete MLOps pattern that combines Azure Databricks for data and training with Azure Machine Learning for MLflow governance, controlled release, and real-time serving.</p>
+  <div class="meta-row">
+    <div class="meta-pill"><b>Region</b>&nbsp;East US 2</div>
+    <div class="meta-pill"><b>Status</b>&nbsp;<span class="live">Deployed &amp; serving</span></div>
+    <div class="meta-pill"><b>Audience</b>&nbsp;Data, ML, cloud &amp; platform teams</div>
+  </div>
+</header>
+<section id="abstract">
+  <div class="sec-num">EXECUTIVE SUMMARY</div><h2>One lifecycle, clear ownership</h2>
+  <p class="lead-p">The design does not force one platform to do everything. Databricks owns the lakehouse and training workload; Azure ML owns the release registry and online endpoint; MLflow is the portable contract between them.</p>
+  <div class="stats">
+    <div class="stat"><div class="v">5</div><div class="k">Pipeline stages</div></div>
+    <div class="stat"><div class="v">1</div><div class="k">Release registry</div></div>
+    <div class="stat"><div class="v">2</div><div class="k">Inference modes</div></div>
+    <div class="stat"><div class="v">100%</div><div class="k">Live traffic</div></div>
+  </div>
+  <div class="note"><span class="ic">◆</span><div><strong>The model is intentionally ordinary.</strong> A small deterministic classifier keeps attention on reproducibility, lineage, policy, identity, deployment, and operations—the parts a client will reuse.</div></div>
+  <div class="logo-strip">
+    <div class="logo-item"><img src="data:image/svg+xml;base64,PHN2ZyBpZD0iYjFlNzE0NzktMjEzOC00NGUwLWFkZjAtMDJmZTlmZWQ1YzFlIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOCIgaGVpZ2h0PSIxOCIgdmlld0JveD0iMCAwIDE4IDE4Ij48cGF0aCBkPSJNMS4xNTUsNC45M3YuNTEyTDksOS44NjhsNy4wMDYtMy45NTcsMCwxLjZMOSwxMS40OTEsMS41NSw3LjI1OGwtLjM5NS4yMlYxMC41NEw5LDE0Ljk1NWw3LjAwNi0zLjk0MiwwLDEuNTg2TDksMTYuNTgxLDEuNTUsMTIuMzQ3bC0uMzk1LjIydi41MTlMOSwxNy41bDcuODQ1LTQuNDE0VjEwLjAyMWwtLjQtLjIxOEw5LDE0LjAzNiwxLjk5MiwxMC4wNTRWOC40NzZMOSwxMi40MTQsMTYuODQ1LDhWNC45NzhsLS40LS4yMTlMOSw4Ljk5MywyLjM1Miw1LjIxNSw5LDEuNDZsNS40NzYsMy4wOTQuNDc5LS4yNjlWMy44NjNMOSwuNVoiIGZpbGw9IiNmZjM2MjEiIC8+PC9zdmc+Cg==" alt="Azure Databricks"><span>Azure Databricks<br><small>data + training</small></span></div>
+    <div class="logo-item"><img src="data:image/svg+xml;base64,PHN2ZyBpZD0idXVpZC1lY2YyMGIwYS1hMzczLTQ3NjItODVlMS0xOTVjYTIyZDJmNTQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC1iMjNmNzMyZC01NDk4LTRkZGEtODMwNS1hMzEwZDIzMjI1NzYiIHgxPSIyLjgiIHkxPSIyNDIuMTUiIHgyPSI4LjU0IiB5Mj0iMjQ1LjQ1IiBncmFkaWVudFRyYW5zZm9ybT0idHJhbnNsYXRlKDAgMjU4KSBzY2FsZSgxIC0xKSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iLjQiIHN0b3AtY29sb3I9IiM0ZjQyZmQiIC8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMmMwOGFjIiAvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJ1dWlkLWJjMjkyNzRmLTM5OTQtNDEzNC04NGEzLWQzOGQ4YWYzZWE3YSIgeDE9IjYuMzMiIHkxPSIyNDMuNSIgeDI9IjE2LjA2IiB5Mj0iMjQzLjUiIGdyYWRpZW50VHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAyNTgpIHNjYWxlKDEgLTEpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjOTE4OWY3IiAvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzQxMzVlOSIgLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC00MzBlMmZkNC00MTY1LTQ5OWQtYmFlYi1iMWE5Y2IxNzBiYjAiIHgxPSI3LjYxIiB5MT0iMjQ2LjY3IiB4Mj0iMTUuMjMiIHkyPSIyNDIuNDUiIGdyYWRpZW50VHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAyNTgpIHNjYWxlKDEgLTEpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIuNSIgc3RvcC1jb2xvcj0iIzcyNzRmZiIgLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM0ZjQyZmQiIC8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InV1aWQtYmI4MjAxYjUtYWY2Ny00NDNjLTg1ZDItZDRkYWVhYTY2Yzc3IiB4MT0iMTcuMzgiIHkxPSIyNDUuOSIgeDI9IjEwLjg5IiB5Mj0iMjQ5LjQiIGdyYWRpZW50VHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAyNTgpIHNjYWxlKDEgLTEpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIuNCIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMyYzA4YWMiIC8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InV1aWQtMThhODYyM2YtYzZjOS00MDBjLTkxMWMtMDZiMDE1MDNiMzJiIiB4MT0iMTAuOTQiIHkxPSIyNDcuMTMiIHgyPSIxMC45NCIgeTI9IjI1Ni42MSIgZ3JhZGllbnRUcmFuc2Zvcm09InRyYW5zbGF0ZSgwIDI1OCkgc2NhbGUoMSAtMSkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9Ii41IiBzdG9wLWNvbG9yPSIjNzI3NGZmIiAvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC02Y2FmNmM3ZS0zNTVjLTQ4MzItOTViNy00YTc4ZDY0ZjZiMmIiIHgxPSI2Ljg4IiB5MT0iMjQ5LjQyIiB4Mj0iNi44OCIgeTI9IjI1Ni42MSIgZ3JhZGllbnRUcmFuc2Zvcm09InRyYW5zbGF0ZSgwIDI1OCkgc2NhbGUoMSAtMSkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMyYzA4YWMiIC8+PHN0b3Agb2Zmc2V0PSIuNiIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC1mYTViMjJkMS1iZmIxLTQ5ODUtOWE4ZC00NTdkODllMTgxMjciIHgxPSIuNjkiIHkxPSIyNDUuNDgiIHgyPSI3Ljk4IiB5Mj0iMjQ5Ljg2IiBncmFkaWVudFRyYW5zZm9ybT0idHJhbnNsYXRlKDAgMjU4KSBzY2FsZSgxIC0xKSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48c3RvcCBvZmZzZXQ9Ii41IiBzdG9wLWNvbG9yPSIjNzI3NGZmIiAvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxwYXRoIGQ9Ik05Ljg2LDEzLjg0Yy0uNTMtLjMxLTEuMTktLjMxLTEuNzMsMGwtNC43MywyLjczYy0uMTEuMDYtLjI1LjAyLS4zMS0uMDhsLTEuMTMtMS45NWMtLjA2LS4xMS0uMDItLjI1LjA4LS4zMWwyLjI2LTEuM2MuNi0uMzQsMS4zLS41NCwyLjAzLS41NC4zMywwLC42Ni4wNC45OC4xMy4zMi4wOS42My4yMS45MS4zOGwxLjYzLjk0WiIgZmlsbD0idXJsKCN1dWlkLWIyM2Y3MzJkLTU0OTgtNGRkYS04MzA1LWEzMTBkMjMyMjU3NikiIC8+PHBhdGggZD0iTTE2LjAzLDE0LjU1bC0xLjEzLDEuOTVjLS4wNi4xMS0uMi4xNC0uMzEuMDhsLTIuMTItMS4yMi0yLjYyLTEuNTEtMS42My0uOTRjLS4yOS0uMTctLjYtLjI5LS45MS0uMzgtLjMyLS4wOS0uNjUtLjEzLS45OC0uMTNoNS4zM2MuNzEsMCwxLjQxLjE5LDIuMDMuNTRsMi4yNiwxLjNjLjExLjA2LjE0LjIuMDguMzFaIiBmaWxsPSJ1cmwoI3V1aWQtYmMyOTI3NGYtMzk5NC00MTM0LTg0YTMtZDM4ZDhhZjNlYTdhKSIgLz48cGF0aCBkPSJNMTYuMDMsMTQuNTVsLTEuMTMsMS45NWMtLjA2LjExLS4yLjE0LS4zMS4wOGwtMi4xMi0xLjIyLTIuNjItMS41MS0xLjYzLS45NGMtLjI5LS4xNy0uNi0uMjktLjkxLS4zOC0uMzItLjA5LS42NS0uMTMtLjk4LS4xM2g1LjMzYy43MSwwLDEuNDEuMTksMi4wMy41NGwyLjI2LDEuM2MuMTEuMDYuMTQuMi4wOC4zMVoiIGZpbGw9InVybCgjdXVpZC00MzBlMmZkNC00MTY1LTQ5OWQtYmFlYi1iMWE5Y2IxNzBiYjApIiAvPjxwYXRoIGQ9Ik0xNy43MiwxMS42MmwtMS4xMywxLjk1Yy0uMDYuMTEtLjIuMTQtLjMxLjA4bC0yLjI2LTEuM2MtLjYyLS4zNi0xLjEzLS44Ny0xLjQ4LTEuNDgtLjE3LS4yOS0uMjktLjYtLjM4LS45MS0uMDktLjMyLS4xMy0uNjUtLjEzLS45OHYtMS44OWMwLC42Mi4zMywxLjE5Ljg2LDEuNDlsNC43NCwyLjczYy4xMS4wNi4xNC4yLjA4LjMxWiIgZmlsbD0idXJsKCN1dWlkLWJiODIwMWI1LWFmNjctNDQzYy04NWQyLWQ0ZGFlYWE2NmM3NykiIC8+PHBhdGggZD0iTTEyLjU1LDEwLjg3bC0yLjY3LTQuNjJjLS4zNi0uNjItLjU0LTEuMzEtLjU0LTIuMDNWMS42MmMwLS4xMi4xLS4yMy4yMy0uMjNoMi4yNWMuMTIsMCwuMjMuMS4yMy4yM3Y3LjM1YzAsLjMzLjA0LjY2LjEzLjk4LjA5LjMyLjIxLjYzLjM4LjkxWiIgZmlsbD0idXJsKCN1dWlkLTE4YTg2MjNmLWM2YzktNDAwYy05MTFjLTA2YjAxNTAzYjMyYikiIC8+PHBhdGggZD0iTTYuMTksMS4zOWgyLjI1Yy4xMiwwLC4yMy4xLjIzLjIzdjIuNmMwLC43MS0uMTksMS40MS0uNTQsMi4wMy0uMTcuMjktLjM3LjU1LS42Ljc5cy0uNS40NC0uNzkuNmwtMS42My45NGMuNTMtLjMxLjg2LS44OC44Ni0xLjQ5VjEuNjJjMC0uMTIuMS0uMjIuMjMtLjIyaDBaIiBmaWxsPSJ1cmwoI3V1aWQtNmNhZjZjN2UtMzU1Yy00ODMyLTk1YjctNGE3OGQ2NGY2YjJiKSIgLz48cGF0aCBkPSJNOC4xMiw2LjI1bC0yLjY3LDQuNjJjLS4zNi42Mi0uODcsMS4xMy0xLjQ4LDEuNDhsLTIuMjYsMS4zYy0uMTEuMDYtLjI1LjAyLS4zMS0uMDhsLTEuMTMtMS45NWMtLjA2LS4xMS0uMDMtLjI1LjA4LS4zMWw2LjM3LTMuNjhjLjI5LS4xNy41NS0uMzcuNzktLjZzLjQ0LS41LjYtLjc5WiIgZmlsbD0idXJsKCN1dWlkLWZhNWIyMmQxLWJmYjEtNDk4NS05YThkLTQ1N2Q4OWUxODEyNykiIC8+PC9zdmc+Cg==" alt="Azure Machine Learning"><span>Azure Machine Learning<br><small>registry + serving</small></span></div>
+    <div class="logo-item"><img src="data:image/svg+xml;base64,PHN2ZyBpZD0idXVpZC1mZGQ3NjgwZS04YWNlLTQ0MWEtOGEzYS03MzQxMGMzYjFmMjEiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC0zOGMwNzk3Ny1hYjlhLTQ4ZWItYTY2OC1jZGEzMTAyYmJkODUiIHgxPSI3LjY5NyIgeTE9Ijc3OS4xNjgiIHgyPSIxNC4wODIiIHkyPSI3ODYuNjMxIiBncmFkaWVudFRyYW5zZm9ybT0idHJhbnNsYXRlKDAgNzkxLjUxNikgc2NhbGUoMSAtMSkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMyMjUwODYiIC8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDA1NWM1IiAvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJ1dWlkLWFlZDRhN2JjLWIzODAtNGMzNC1iODQxLTJkMGYzNGQyNGYxNyIgeDE9IjYuMzY0IiB5MT0iNzc4LjE2NCIgeDI9IjYuMzY0IiB5Mj0iNzk0LjQxMiIgZ3JhZGllbnRUcmFuc2Zvcm09InRyYW5zbGF0ZSgwIDc5MS41MTYpIHNjYWxlKDEgLTEpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjNmRmIiAvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzAyOTRlNCIgLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC1lMmE3YjdmMi1iZjE2LTRhNzYtYmEyNy03ZDE0OWFiOGExOTQiIHgxPSI5LjAwMSIgeTE9Ijc3NS45NTYiIHgyPSI5LjAwMSIgeTI9Ijc5NC44NDUiIGdyYWRpZW50VHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCA3OTEuNTE2KSBzY2FsZSgxIC0xKSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzQ0ZGJmOSIgLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNjYmY4ZmYiIC8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InV1aWQtYzY3ZjMzNjQtMDcxYy00MWY5LWExNzUtZDNkZTFmODM3ZTBhIiB4MT0iMTMuNSIgeTE9Ijc3NC43MjEiIHgyPSIxMy41IiB5Mj0iNzkwLjc4MiIgZ3JhZGllbnRUcmFuc2Zvcm09InRyYW5zbGF0ZSgwIDc5MS41MTYpIHNjYWxlKDEgLTEpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMDQxNjQyIiAvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzA0MTY0MiIgc3RvcC1vcGFjaXR5PSIuMjUiIC8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PGc+PHBhdGggZD0ibTE3LjY0Nyw5LjkwNkwxMC4xNDcsMS40NDVjLS41OTktLjY3Ni0xLjY5NC0uNjc2LTIuMjk0LDBMLjM1Myw5LjkwNmMtLjU3OS42NTQtLjQyOCwxLjY0MS4zMjMsMi4xMTFsNy40OTksNC42ODhjLjUuMzEzLDEuMTQ4LjMxMywxLjY0OCwwbDcuNDk5LTQuNjg4Yy43NTEtLjQ2OS45MDItMS40NTcuMzIzLTIuMTExaDBaIiBmaWxsPSJ1cmwoI3V1aWQtMzhjMDc5NzctYWI5YS00OGViLWE2NjgtY2RhMzEwMmJiZDg1KSIgc3Ryb2tlLXdpZHRoPSIwIiAvPjxwYXRoIGQ9Im0xMC4xNDgsMS40NDVjLS41OTktLjY3Ni0xLjY5NC0uNjc2LTIuMjk0LDBMLjM1NCw5LjkwNmMtLjU3OS42NTQtLjQyOCwxLjY0MS4zMjMsMi4xMTEsMCwwLDIuNzc2LDEuNzM1LDMuMTI2LDEuOTU0LjM4OC4yNDIsMS4wMzMuNTExLDEuNzE1LjUxMS42MjEsMCwxLjE5Ny0uMTgsMS42NzYtLjQ4NywwLDAsMCwwLC4wMDItLjAwMWwxLjgwNC0xLjEyOC00LjM2NC0yLjcyOCw0LjQ3NC01LjA0N2MuNTUtLjYyNywxLjM3Ny0xLjAyNiwyLjMwMi0xLjAyNi40NzIsMCwuOTE3LjEwNywxLjMxNC4yOTJsLTIuNTc5LTIuOTA5di0uMDAyWiIgZmlsbD0idXJsKCN1dWlkLWFlZDRhN2JjLWIzODAtNGMzNC1iODQxLTJkMGYzNGQyNGYxNykiIHN0cm9rZS13aWR0aD0iMCIgLz48cG9seWdvbiBwb2ludHM9IjQuNjM2IDEwLjEzOCA0LjY4OCAxMC4xNyA5LjAwMSAxMi44NjYgOS4wMDEgMTIuODY2IDEzLjM2NSAxMC4xMzggMTMuMzY2IDEwLjEzOCAxMy4zNjUgMTAuMTM4IDkuMDAxIDUuMjE0IDQuNjM2IDEwLjEzOCIgZmlsbD0idXJsKCN1dWlkLWUyYTdiN2YyLWJmMTYtNGE3Ni1iYTI3LTdkMTQ5YWI4YTE5NCkiIHN0cm9rZS13aWR0aD0iMCIgLz48cGF0aCBkPSJtOS4wMDEsMTYuOTM5Yy4yODcsMCwuNTc0LS4wNzguODI0LS4yMzRsNy40OTktNC42ODhjLjc1MS0uNDY5LjkwMi0xLjQ1Ny4zMjMtMi4xMTFMMTAuMTQ4LDEuNDQ1Yy0uMy0uMzM4LS43MjMtLjUwNy0xLjE0Ny0uNTA3djE2LjAwMVoiIGZpbGw9InVybCgjdXVpZC1jNjdmMzM2NC0wNzFjLTQxZjktYTE3NS1kM2RlMWY4MzdlMGEpIiBmaWxsLW9wYWNpdHk9Ii41IiBpc29sYXRpb249Imlzb2xhdGUiIG9wYWNpdHk9Ii41IiBzdHJva2Utd2lkdGg9IjAiIC8+PC9nPjxnPjxwYXRoIGlkPSJ1dWlkLWY2NjQ4ZDg2LTA0OGEtNGY0MC1hNmRmLTdjZTEyMDExNmE5OCIgZD0ibTE2LjUxMiwxMC44MzFjLjQ2NC0uNDU4LjQ2OC0xLjIwNi4wMS0xLjY3LS4wMDMtLjAwMy0uMDA2LS4wMDYtLjAxLS4wMWgwbC0yLjAzNS0yLjAzNWMtLjQ2MS0uNDYxLTEuMjA4LS40NjEtMS42NjksMGgwbC0yLjAzNSwyLjAzNWMtLjQ1Ni40NjctLjQ1NiwxLjIxMywwLDEuNjc5bDEuNywxLjdjLjA2MS4wNjMuMDk0LjE0Ny4wOTIuMjM0djMuMTU1Yy0uMDAzLjEwOC4wNDEuMjEzLjEyMi4yODVsLjc3My43NzNjLjA5NS4xMDQuMjU1LjExMi4zNTkuMDE3LjAwNi0uMDA1LjAxMi0uMDExLjAxNy0uMDE3bC43NDMtLjc0M2gwbC40NDgtLjQ0OGMuMDU4LS4wNTkuMDU4LS4xNTQsMC0uMjE0bC0uMzE2LS4zMTVjLS4wNjctLjA1OS0uMDc0LS4xNjItLjAxNC0uMjMuMDA1LS4wMDUuMDA5LS4wMS4wMTQtLjAxNGwuMzE2LS4zMTZjLjA1OS0uMDYzLjA1OS0uMTYxLDAtLjIyNGwtLjMxNi0uMzE2Yy0uMDY1LS4wNTQtLjA3My0uMTUtLjAxOS0uMjE1LjAwNi0uMDA3LjAxMi0uMDEzLjAxOS0uMDE5bC4zMTYtLjMyNmMuMDU4LS4wNTkuMDU4LS4xNTQsMC0uMjE0bC0uNDQ4LS40NDh2LS4xNjNsMS45MzQtMS45NDRabS0yLjg3LTMuMjI2Yy4zNzEsMCwuNjcyLjMwMS42NzIuNjcycy0uMzAxLjY3Mi0uNjcyLjY3Mi0uNjcyLS4zMDEtLjY3Mi0uNjcyaDBjMC0uMzcxLjMwMS0uNjcyLjY3Mi0uNjcyWiIgZmlsbD0iI2ZmY2EwMCIgc3Ryb2tlLXdpZHRoPSIwIiAvPjxwYXRoIGlkPSJ1dWlkLWUxNjk3YmY0LThlNWQtNGQ2Mi05MGM5LTY1NjlkNzlkNDk0NCIgZD0ibTEzLjEzMywxNi4wNDJoMGMuMDU1LjA1Ny4xNDUuMDU4LjIwMS4wMDMuMDMxLS4wMy4wNDctLjA3Mi4wNDMtLjExNXYtMi42MDVjLjAwMi0uMDUxLS4wMjEtLjEtLjA2MS0uMTMyaDBjLS4wNjQtLjA0NS0uMTUzLS4wMy0uMTk5LjAzNC0uMDIuMDI5LS4wMjkuMDY0LS4wMjUuMDk4djIuNTU1Yy0uMDIuMDU4LS4wMDQuMTIyLjA0MS4xNjNaIiBmaWxsPSIjZmY5MzAwIiBpc29sYXRpb249Imlzb2xhdGUiIG9wYWNpdHk9Ii43NSIgc3Ryb2tlLXdpZHRoPSIwIiAvPjxyZWN0IGlkPSJ1dWlkLWM5MzBkNGMyLTlmNDEtNDhjNy1hZGY3LWFjYmQ3M2FmNmZiZiIgeD0iMTIuMDE0IiB5PSI5LjgzNCIgd2lkdGg9IjMuMzQ4IiBoZWlnaHQ9Ii4zOTciIHJ4PSIuMTgzIiByeT0iLjE4MyIgZmlsbD0iI2ZmOTMwMCIgaXNvbGF0aW9uPSJpc29sYXRlIiBvcGFjaXR5PSIuNzUiIHN0cm9rZS13aWR0aD0iMCIgLz48cmVjdCBpZD0idXVpZC03NTVhYWE0Ni04Yjg5LTQ1ZjUtOWRhMC04YTQyNzgyYzVkZGQiIHg9IjEyLjAxNCIgeT0iMTAuNDc1IiB3aWR0aD0iMy4zNDgiIGhlaWdodD0iLjM5NyIgcng9Ii4xODMiIHJ5PSIuMTgzIiBmaWxsPSIjZmY5MzAwIiBpc29sYXRpb249Imlzb2xhdGUiIG9wYWNpdHk9Ii43NSIgc3Ryb2tlLXdpZHRoPSIwIiAvPjwvZz48L3N2Zz4K" alt="Managed Identity"><span>Microsoft Entra<br><small>workload identity</small></span></div>
+  </div>
+</section>
+<section id="model">
+  <div class="sec-num">SECTION 1</div><h2>The operating model</h2>
+  <p class="lead-p">Each system is authoritative for a specific concern. That boundary is what makes the workflow understandable and operable.</p>
+  <div class="cards c3">
+    <div class="card rd"><div class="ct"><span class="badge rd">DATABRICKS</span></div><p>EDA, Spark processing, Unity Catalog feature tables, training jobs, and batch scoring.</p></div>
+    <div class="card ac"><div class="ct"><span class="badge ac">MLFLOW</span></div><p>Experiments, parameters, metrics, artifacts, model signature, dependencies, and portable model URI.</p></div>
+    <div class="card cp"><div class="ct"><span class="badge cp">AZURE ML</span></div><p>Release model versions, quality tags, managed online endpoint, traffic, and operational telemetry.</p></div>
+  </div>
+  <div class="note teal"><span class="ic">✓</span><div><strong>Registry rule:</strong> there is one release registry—Azure ML. Unity Catalog is the feature-governance system. This avoids dual-registry ambiguity while preserving Databricks as the training plane.</div></div>
+</section>
+<section id="architecture">
+  <div class="sec-num">SECTION 2</div><h2>Target architecture</h2>
+  <p class="lead-p">A left-to-right evidence chain: source-controlled intent becomes governed data, then a policy-approved model, then a monitored endpoint.</p>
+  <figure class="wide">
+    <div class="diagram-grid">
+      <div class="diagram-stack">
+        <div class="diagram-node"><b>GitHub Actions</b><small>CI, OIDC, approvals, bundle + release automation</small></div>
+      </div>
+      <div class="diagram-arrow">→</div>
+      <div class="diagram-stack">
+        <div class="diagram-node"><img src="data:image/svg+xml;base64,PHN2ZyBpZD0iYjFlNzE0NzktMjEzOC00NGUwLWFkZjAtMDJmZTlmZWQ1YzFlIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOCIgaGVpZ2h0PSIxOCIgdmlld0JveD0iMCAwIDE4IDE4Ij48cGF0aCBkPSJNMS4xNTUsNC45M3YuNTEyTDksOS44NjhsNy4wMDYtMy45NTcsMCwxLjZMOSwxMS40OTEsMS41NSw3LjI1OGwtLjM5NS4yMlYxMC41NEw5LDE0Ljk1NWw3LjAwNi0zLjk0MiwwLDEuNTg2TDksMTYuNTgxLDEuNTUsMTIuMzQ3bC0uMzk1LjIydi41MTlMOSwxNy41bDcuODQ1LTQuNDE0VjEwLjAyMWwtLjQtLjIxOEw5LDE0LjAzNiwxLjk5MiwxMC4wNTRWOC40NzZMOSwxMi40MTQsMTYuODQ1LDhWNC45NzhsLS40LS4yMTlMOSw4Ljk5MywyLjM1Miw1LjIxNSw5LDEuNDZsNS40NzYsMy4wOTQuNDc5LS4yNjlWMy44NjNMOSwuNVoiIGZpbGw9IiNmZjM2MjEiIC8+PC9zdmc+Cg==" alt="Azure Databricks"><b>Lakeflow Jobs</b><small>EDA → features → train → gate → batch</small></div>
+        <div class="diagram-node"><img src="data:image/svg+xml;base64,PHN2ZyBpZD0iZjJmMDQzNDktOGFlZS00NDEzLTg0YzktYTkwNTM2MTFiMzE5IiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOCIgaGVpZ2h0PSIxOCIgdmlld0JveD0iMCAwIDE4IDE4Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImFkNGM0Zjk2LTA5YWEtNGY5MS1iYTEwLTVjYjhhZDUzMGY3NCIgeDE9IjkiIHkxPSIxNS44MyIgeDI9IjkiIHkyPSI1Ljc5IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjYjNiM2IzIiAvPjxzdG9wIG9mZnNldD0iMC4yNiIgc3RvcC1jb2xvcj0iI2MxYzFjMSIgLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNlNmU2ZTYiIC8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHRpdGxlPkljb24tc3RvcmFnZS04NjwvdGl0bGU+PHBhdGggZD0iTS41LDUuNzloMTdhMCwwLDAsMCwxLDAsMHY5LjQ4YS41Ny41NywwLDAsMS0uNTcuNTdIMS4wN2EuNTcuNTcsMCwwLDEtLjU3LS41N1Y1Ljc5QTAsMCwwLDAsMSwuNSw1Ljc5WiIgZmlsbD0idXJsKCNhZDRjNGY5Ni0wOWFhLTRmOTEtYmExMC01Y2I4YWQ1MzBmNzQpIiAvPjxwYXRoIGQ9Ik0xLjA3LDIuMTdIMTYuOTNhLjU3LjU3LDAsMCwxLC41Ny41N1Y1Ljc5YTAsMCwwLDAsMSwwLDBILjVhMCwwLDAsMCwxLDAsMFYyLjczQS41Ny41NywwLDAsMSwxLjA3LDIuMTdaIiBmaWxsPSIjMzdjMmIxIiAvPjxwYXRoIGQ9Ik0yLjgxLDYuODlIMTUuMThhLjI3LjI3LDAsMCwxLC4yNi4yN3YxLjRhLjI3LjI3LDAsMCwxLS4yNi4yN0gyLjgxYS4yNy4yNywwLDAsMS0uMjYtLjI3VjcuMTZBLjI3LjI3LDAsMCwxLDIuODEsNi44OVoiIGZpbGw9IiNmZmYiIC8+PHBhdGggZD0iTTIuODIsOS42OEgxNS4xOWEuMjcuMjcsMCwwLDEsLjI2LjI3djEuNDFhLjI3LjI3LDAsMCwxLS4yNi4yN0gyLjgyYS4yNy4yNywwLDAsMS0uMjYtLjI3VjEwQS4yNy4yNywwLDAsMSwyLjgyLDkuNjhaIiBmaWxsPSIjMzdjMmIxIiAvPjxwYXRoIGQ9Ik0yLjgyLDEyLjVIMTUuMTlhLjI3LjI3LDAsMCwxLC4yNi4yN3YxLjQxYS4yNy4yNywwLDAsMS0uMjYuMjdIMi44MmEuMjcuMjcsMCwwLDEtLjI2LS4yN1YxMi43N0EuMjcuMjcsMCwwLDEsMi44MiwxMi41WiIgZmlsbD0iIzI1ODI3NyIgLz48L3N2Zz4K" alt="Azure Storage"><b>Unity Catalog</b><small>Primary-keyed offline features + separate labels</small></div>
+      </div>
+      <div class="diagram-arrow">→</div>
+      <div class="diagram-stack">
+        <div class="diagram-node"><img src="data:image/svg+xml;base64,PHN2ZyBpZD0idXVpZC1lY2YyMGIwYS1hMzczLTQ3NjItODVlMS0xOTVjYTIyZDJmNTQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyIgd2lkdGg9IjE4IiBoZWlnaHQ9IjE4IiB2aWV3Qm94PSIwIDAgMTggMTgiPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC1iMjNmNzMyZC01NDk4LTRkZGEtODMwNS1hMzEwZDIzMjI1NzYiIHgxPSIyLjgiIHkxPSIyNDIuMTUiIHgyPSI4LjU0IiB5Mj0iMjQ1LjQ1IiBncmFkaWVudFRyYW5zZm9ybT0idHJhbnNsYXRlKDAgMjU4KSBzY2FsZSgxIC0xKSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iLjQiIHN0b3AtY29sb3I9IiM0ZjQyZmQiIC8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMmMwOGFjIiAvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJ1dWlkLWJjMjkyNzRmLTM5OTQtNDEzNC04NGEzLWQzOGQ4YWYzZWE3YSIgeDE9IjYuMzMiIHkxPSIyNDMuNSIgeDI9IjE2LjA2IiB5Mj0iMjQzLjUiIGdyYWRpZW50VHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAyNTgpIHNjYWxlKDEgLTEpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjOTE4OWY3IiAvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzQxMzVlOSIgLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC00MzBlMmZkNC00MTY1LTQ5OWQtYmFlYi1iMWE5Y2IxNzBiYjAiIHgxPSI3LjYxIiB5MT0iMjQ2LjY3IiB4Mj0iMTUuMjMiIHkyPSIyNDIuNDUiIGdyYWRpZW50VHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAyNTgpIHNjYWxlKDEgLTEpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIuNSIgc3RvcC1jb2xvcj0iIzcyNzRmZiIgLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM0ZjQyZmQiIC8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InV1aWQtYmI4MjAxYjUtYWY2Ny00NDNjLTg1ZDItZDRkYWVhYTY2Yzc3IiB4MT0iMTcuMzgiIHkxPSIyNDUuOSIgeDI9IjEwLjg5IiB5Mj0iMjQ5LjQiIGdyYWRpZW50VHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCAyNTgpIHNjYWxlKDEgLTEpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIuNCIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiMyYzA4YWMiIC8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9InV1aWQtMThhODYyM2YtYzZjOS00MDBjLTkxMWMtMDZiMDE1MDNiMzJiIiB4MT0iMTAuOTQiIHkxPSIyNDcuMTMiIHgyPSIxMC45NCIgeTI9IjI1Ni42MSIgZ3JhZGllbnRUcmFuc2Zvcm09InRyYW5zbGF0ZSgwIDI1OCkgc2NhbGUoMSAtMSkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9Ii41IiBzdG9wLWNvbG9yPSIjNzI3NGZmIiAvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC02Y2FmNmM3ZS0zNTVjLTQ4MzItOTViNy00YTc4ZDY0ZjZiMmIiIHgxPSI2Ljg4IiB5MT0iMjQ5LjQyIiB4Mj0iNi44OCIgeTI9IjI1Ni42MSIgZ3JhZGllbnRUcmFuc2Zvcm09InRyYW5zbGF0ZSgwIDI1OCkgc2NhbGUoMSAtMSkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMyYzA4YWMiIC8+PHN0b3Agb2Zmc2V0PSIuNiIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0idXVpZC1mYTViMjJkMS1iZmIxLTQ5ODUtOWE4ZC00NTdkODllMTgxMjciIHgxPSIuNjkiIHkxPSIyNDUuNDgiIHgyPSI3Ljk4IiB5Mj0iMjQ5Ljg2IiBncmFkaWVudFRyYW5zZm9ybT0idHJhbnNsYXRlKDAgMjU4KSBzY2FsZSgxIC0xKSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzRmNDJmZCIgLz48c3RvcCBvZmZzZXQ9Ii41IiBzdG9wLWNvbG9yPSIjNzI3NGZmIiAvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxwYXRoIGQ9Ik05Ljg2LDEzLjg0Yy0uNTMtLjMxLTEuMTktLjMxLTEuNzMsMGwtNC43MywyLjczYy0uMTEuMDYtLjI1LjAyLS4zMS0uMDhsLTEuMTMtMS45NWMtLjA2LS4xMS0uMDItLjI1LjA4LS4zMWwyLjI2LTEuM2MuNi0uMzQsMS4zLS41NCwyLjAzLS41NC4zMywwLC42Ni4wNC45OC4xMy4zMi4wOS42My4yMS45MS4zOGwxLjYzLjk0WiIgZmlsbD0idXJsKCN1dWlkLWIyM2Y3MzJkLTU0OTgtNGRkYS04MzA1LWEzMTBkMjMyMjU3NikiIC8+PHBhdGggZD0iTTE2LjAzLDE0LjU1bC0xLjEzLDEuOTVjLS4wNi4xMS0uMi4xNC0uMzEuMDhsLTIuMTItMS4yMi0yLjYyLTEuNTEtMS42My0uOTRjLS4yOS0uMTctLjYtLjI5LS45MS0uMzgtLjMyLS4wOS0uNjUtLjEzLS45OC0uMTNoNS4zM2MuNzEsMCwxLjQxLjE5LDIuMDMuNTRsMi4yNiwxLjNjLjExLjA2LjE0LjIuMDguMzFaIiBmaWxsPSJ1cmwoI3V1aWQtYmMyOTI3NGYtMzk5NC00MTM0LTg0YTMtZDM4ZDhhZjNlYTdhKSIgLz48cGF0aCBkPSJNMTYuMDMsMTQuNTVsLTEuMTMsMS45NWMtLjA2LjExLS4yLjE0LS4zMS4wOGwtMi4xMi0xLjIyLTIuNjItMS41MS0xLjYzLS45NGMtLjI5LS4xNy0uNi0uMjktLjkxLS4zOC0uMzItLjA5LS42NS0uMTMtLjk4LS4xM2g1LjMzYy43MSwwLDEuNDEuMTksMi4wMy41NGwyLjI2LDEuM2MuMTEuMDYuMTQuMi4wOC4zMVoiIGZpbGw9InVybCgjdXVpZC00MzBlMmZkNC00MTY1LTQ5OWQtYmFlYi1iMWE5Y2IxNzBiYjApIiAvPjxwYXRoIGQ9Ik0xNy43MiwxMS42MmwtMS4xMywxLjk1Yy0uMDYuMTEtLjIuMTQtLjMxLjA4bC0yLjI2LTEuM2MtLjYyLS4zNi0xLjEzLS44Ny0xLjQ4LTEuNDgtLjE3LS4yOS0uMjktLjYtLjM4LS45MS0uMDktLjMyLS4xMy0uNjUtLjEzLS45OHYtMS44OWMwLC42Mi4zMywxLjE5Ljg2LDEuNDlsNC43NCwyLjczYy4xMS4wNi4xNC4yLjA4LjMxWiIgZmlsbD0idXJsKCN1dWlkLWJiODIwMWI1LWFmNjctNDQzYy04NWQyLWQ0ZGFlYWE2NmM3NykiIC8+PHBhdGggZD0iTTEyLjU1LDEwLjg3bC0yLjY3LTQuNjJjLS4zNi0uNjItLjU0LTEuMzEtLjU0LTIuMDNWMS42MmMwLS4xMi4xLS4yMy4yMy0uMjNoMi4yNWMuMTIsMCwuMjMuMS4yMy4yM3Y3LjM1YzAsLjMzLjA0LjY2LjEzLjk4LjA5LjMyLjIxLjYzLjM4LjkxWiIgZmlsbD0idXJsKCN1dWlkLTE4YTg2MjNmLWM2YzktNDAwYy05MTFjLTA2YjAxNTAzYjMyYikiIC8+PHBhdGggZD0iTTYuMTksMS4zOWgyLjI1Yy4xMiwwLC4yMy4xLjIzLjIzdjIuNmMwLC43MS0uMTksMS40MS0uNTQsMi4wMy0uMTcuMjktLjM3LjU1LS42Ljc5cy0uNS40NC0uNzkuNmwtMS42My45NGMuNTMtLjMxLjg2LS44OC44Ni0xLjQ5VjEuNjJjMC0uMTIuMS0uMjIuMjMtLjIyaDBaIiBmaWxsPSJ1cmwoI3V1aWQtNmNhZjZjN2UtMzU1Yy00ODMyLTk1YjctNGE3OGQ2NGY2YjJiKSIgLz48cGF0aCBkPSJNOC4xMiw2LjI1bC0yLjY3LDQuNjJjLS4zNi42Mi0uODcsMS4xMy0xLjQ4LDEuNDhsLTIuMjYsMS4zYy0uMTEuMDYtLjI1LjAyLS4zMS0uMDhsLTEuMTMtMS45NWMtLjA2LS4xMS0uMDMtLjI1LjA4LS4zMWw2LjM3LTMuNjhjLjI5LS4xNy41NS0uMzcuNzktLjZzLjQ0LS41LjYtLjc5WiIgZmlsbD0idXJsKCN1dWlkLWZhNWIyMmQxLWJmYjEtNDk4NS05YThkLTQ1N2Q4OWUxODEyNykiIC8+PC9zdmc+Cg==" alt="Azure Machine Learning"><b>MLflow + registry</b><small>Runs, artifacts, signed models, quality tags</small></div>
+        <div class="diagram-node"><img src="data:image/svg+xml;base64,PHN2ZyBpZD0iYjZmNmQ5OWUtZjMzMC00ODFkLTgzNmYtZWE1OGNjNDIyMTdmIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOCIgaGVpZ2h0PSIxOCIgdmlld0JveD0iMCAwIDE4IDE4Ij48ZGVmcz48cmFkaWFsR3JhZGllbnQgaWQ9ImE3YTFjNDMxLTZjNmQtNGE4Zi05YTY5LThkYTQzN2U1YjBjNSIgY3g9IjkiIGN5PSI3LjM1IiByPSI2LjQyIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjYjc3YWY0IiAvPjxzdG9wIG9mZnNldD0iMC4yMSIgc3RvcC1jb2xvcj0iI2IzNzhmMiIgLz48c3RvcCBvZmZzZXQ9IjAuNDMiIHN0b3AtY29sb3I9IiNhNjcyZWQiIC8+PHN0b3Agb2Zmc2V0PSIwLjY1IiBzdG9wLWNvbG9yPSIjOTI2N2U0IiAvPjxzdG9wIG9mZnNldD0iMC44OCIgc3RvcC1jb2xvcj0iIzc1NTlkOCIgLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM2MjRmZDAiIC8+PC9yYWRpYWxHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImVjMGM0ZjBkLTVjOGUtNDg4Mi05NmExLTg5ZDYxODA4ZWI0OSIgeDE9IjkuMDIiIHkxPSIzLjkxIiB4Mj0iOS4wOCIgeTI9IjExLjQ5IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZjJmMmYyIiAvPjxzdG9wIG9mZnNldD0iMC4yMyIgc3RvcC1jb2xvcj0iI2YxZjFmMiIgc3RvcC1vcGFjaXR5PSIwLjk5IiAvPjxzdG9wIG9mZnNldD0iMC4zNyIgc3RvcC1jb2xvcj0iI2VkZWRmMSIgc3RvcC1vcGFjaXR5PSIwLjk1IiAvPjxzdG9wIG9mZnNldD0iMC40OCIgc3RvcC1jb2xvcj0iI2U3ZTVmMCIgc3RvcC1vcGFjaXR5PSIwLjg5IiAvPjxzdG9wIG9mZnNldD0iMC41OCIgc3RvcC1jb2xvcj0iI2RlZGJlZSIgc3RvcC1vcGFjaXR5PSIwLjgxIiAvPjxzdG9wIG9mZnNldD0iMC42NyIgc3RvcC1jb2xvcj0iI2QzY2VlYiIgc3RvcC1vcGFjaXR5PSIwLjciIC8+PHN0b3Agb2Zmc2V0PSIwLjc2IiBzdG9wLWNvbG9yPSIjYzRiZWU4IiBzdG9wLW9wYWNpdHk9IjAuNTciIC8+PHN0b3Agb2Zmc2V0PSIwLjg0IiBzdG9wLWNvbG9yPSIjYjRhYmU1IiBzdG9wLW9wYWNpdHk9IjAuNDEiIC8+PHN0b3Agb2Zmc2V0PSIwLjkyIiBzdG9wLWNvbG9yPSIjYTA5NWUxIiBzdG9wLW9wYWNpdHk9IjAuMjIiIC8+PHN0b3Agb2Zmc2V0PSIwLjk5IiBzdG9wLWNvbG9yPSIjOGI3ZGRjIiBzdG9wLW9wYWNpdHk9IjAuMDIiIC8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjODk3YmRjIiBzdG9wLW9wYWNpdHk9IjAiIC8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHRpdGxlPkljb24tbWFuYWdlLTMxMDwvdGl0bGU+PHBhdGggZD0iTTEwLjIzLDE3LjM5bC44MS0uODdWMTQuMkg3djIuMzJsLjgxLjg3QS4zMi4zMiwwLDAsMCw4LDE3LjVoMkEuMzIuMzIsMCwwLDAsMTAuMjMsMTcuMzlaIiBmaWxsPSIjY2VjZWNlIiAvPjxwYXRoIGQ9Ik05LC41QTUuODksNS44OSwwLDAsMCwzLjA5LDcuMDdjLjI3LDIuNDcsMi42MiwzLjYyLDMuMjksNi43NWEuNDkuNDksMCwwLDAsLjQ3LjM4aDQuM2EuNDkuNDksMCwwLDAsLjQ3LS4zOGMuNjctMy4xMywzLTQuMjgsMy4yOS02Ljc1QTUuODksNS44OSwwLDAsMCw5LC41Wk03LDE0LjIiIGZpbGw9InVybCgjYTdhMWM0MzEtNmM2ZC00YThmLTlhNjktOGRhNDM3ZTViMGM1KSIgLz48cGF0aCBkPSJNMTEuNDYsMy43OWExLjQsMS40LDAsMCwwLTEuMzUsMS40NFY2SDhWNS4yM0ExLjQxLDEuNDEsMCwwLDAsNi41OSwzLjc5LDEuNCwxLjQsMCwwLDAsNS4yNCw1LjIzLDEuNDEsMS40MSwwLDAsMCw2LjU5LDYuNjhoLjY0djZhLjM2LjM2LDAsMCwwLC43Miwwdi02aDIuMTZ2NmEuMzYuMzYsMCwxLDAsLjcyLDB2LTZoLjYzYTEuNCwxLjQsMCwwLDAsMS4zNS0xLjQ1QTEuNCwxLjQsMCwwLDAsMTEuNDYsMy43OVpNNy4yMyw2SDYuNTVhLjc0Ljc0LDAsMCwxLS42OC0uNzcuNzQuNzQsMCwwLDEsLjY4LS43Ny43NC43NCwwLDAsMSwuNjguNzdabTQuMjgsMGgtLjY4VjUuMTlhLjY4LjY4LDAsMSwxLDEuMzUsMEEuNzMuNzMsMCwwLDEsMTEuNTEsNloiIGZpbGw9InVybCgjZWMwYzRmMGQtNWM4ZS00ODgyLTk2YTEtODlkNjE4MDhlYjQ5KSIgLz48cG9seWdvbiBwb2ludHM9IjYuOTYgMTUuOCAxMS4wNCAxNS4wMSAxMS4wNCAxNC41NiA2Ljk2IDE1LjM2IDYuOTYgMTUuOCIgZmlsbD0iIzk5OSIgLz48cG9seWdvbiBwb2ludHM9IjExLjA0IDE2LjExIDExLjA0IDE1LjY3IDYuOTYgMTYuNDggNi45NiAxNi41MiA3LjI3IDE2Ljg2IDExLjA0IDE2LjExIiBmaWxsPSIjOTk5IiAvPjwvc3ZnPgo=" alt="Application Insights"><b>Managed endpoint</b><small>AAD auth, blue/green traffic, input/output telemetry</small></div>
+      </div>
+    </div>
+    <figcaption><b>Figure 1.</b> End-to-end workshop architecture. Product icons are unmodified Microsoft Azure Public Service Icons.</figcaption>
+  </figure>
+  <div class="refbar"><span class="lbl">Verified docs</span><a class="ref" href="https://learn.microsoft.com/azure/machine-learning/how-to-use-mlflow-azure-databricks?view=azureml-api-2" target="_blank" rel="noopener">Databricks + Azure ML MLflow</a><a class="ref" href="https://learn.microsoft.com/azure/databricks/machine-learning/feature-store/" target="_blank" rel="noopener">Unity Catalog Feature Store</a></div>
+</section>
+<section id="features">
+  <div class="sec-num">SECTION 3</div><h2>Data and feature lifecycle</h2>
+  <div class="flowline">
+    <div class="flowstep"><div class="s">01</div><div class="t">Profile</div><div class="d">Quality, balance, distribution, correlation</div></div>
+    <div class="flowstep"><div class="s">02</div><div class="t">Engineer</div><div class="d">Deterministic entity key and feature schema</div></div>
+    <div class="flowstep"><div class="s">03</div><div class="t">Govern</div><div class="d">Unity Catalog primary key, tags, ownership</div></div>
+    <div class="flowstep"><div class="s">04</div><div class="t">Reuse</div><div class="d">Training join and batch inference</div></div>
+  </div>
+  <div class="tbl-wrap"><table><thead><tr><th>Asset</th><th>Purpose</th><th>Control</th></tr></thead><tbody>
+    <tr><td class="id">model_features</td><td>Thirty numeric input features</td><td><code>entity_id</code> primary key in Unity Catalog</td></tr>
+    <tr><td class="id">model_labels</td><td>Target and train/test membership</td><td>Separate table to prevent label leakage</td></tr>
+    <tr><td class="id">batch_predictions</td><td>Databricks batch inference evidence</td><td>Model name, version, and score timestamp</td></tr>
+  </tbody></table></div>
+  <div class="note amber"><span class="ic">↗</span><div><strong>Production extension:</strong> add Databricks Online Feature Store only when real-time lookup by entity is a true requirement. It adds a runtime dependency and must receive an explicit latency, availability, network, and identity design.</div></div>
+</section>
+<section id="release">
+  <div class="sec-num">SECTION 4</div><h2>Model and release lifecycle</h2>
+  <div class="tbl-wrap"><table><thead><tr><th>Gate</th><th>Evidence</th><th>Failure behavior</th></tr></thead><tbody>
+    <tr><td>Reproducibility</td><td>Seed, hyperparameters, dataset inputs, signature, pip environment</td><td>CI or training task fails</td></tr>
+    <tr><td>Model quality</td><td>Accuracy ≥ .90; F1 ≥ .90; ROC AUC ≥ .95</td><td>Registry version tagged failed; downstream task blocked</td></tr>
+    <tr><td>Release eligibility</td><td><code>quality_gate=passed</code> model-version tag</td><td>Deployment script refuses selection</td></tr>
+    <tr><td>Serving contract</td><td>Split-orientation request + expected row count</td><td>Smoke test fails release</td></tr>
+  </tbody></table></div>
+  <p>The same MLflow PyFunc package is loaded as a Spark UDF for batch predictions and deployed without a custom score script to Azure ML for HTTPS inference.</p>
+</section>
+<section id="security">
+  <div class="sec-num">SECTION 5</div><h2>Identity, secrets, and boundaries</h2>
+  <div class="cards c2">
+    <div class="card gr"><div class="ct"><span class="badge gr">IDENTITY</span></div><ul><li>GitHub OIDC to Azure</li><li>Databricks OAuth M2M for automation</li><li>Entra token auth for endpoint consumers</li></ul></div>
+    <div class="card wr"><div class="ct"><span class="badge wr">SECRETS</span></div><ul><li>Key Vault and Databricks secret scopes</li><li>No literal credentials in YAML or notebooks</li><li>Expiring delegated token only as workshop fallback</li></ul></div>
+  </div>
+  <div class="note violet"><span class="ic">◈</span><div><strong>Demo boundary:</strong> the live workshop favors public reachability. Production moves Azure ML, Storage, Key Vault, ACR, and Databricks behind approved private connectivity and policy controls.</div></div>
+</section>
+<section id="rollout">
+  <div class="sec-num">SECTION 6</div><h2>Phased rollout</h2>
+  <div class="tbl-wrap"><table><thead><tr><th>Phase</th><th>Outcome</th><th>Exit evidence</th></tr></thead><tbody>
+    <tr><td><strong>0 — Foundation</strong></td><td>Bicep, identities, workspace connectivity, Unity Catalog</td><td>What-if approved; catalogs visible</td></tr>
+    <tr><td><strong>1 — Workflow</strong></td><td>EDA, feature table, training, MLflow, quality gate</td><td>Green five-stage Lakeflow Job</td></tr>
+    <tr><td><strong>2 — Serving</strong></td><td>Approved model version and managed endpoint</td><td>Contract smoke test and telemetry</td></tr>
+    <tr><td><strong>3 — Productionize</strong></td><td>Private networking, environment separation, SLOs, cost controls</td><td>Security, operations, and business-owner sign-off</td></tr>
+  </tbody></table></div>
+</section>
+<section id="evidence">
+  <div class="sec-num">SECTION 7</div><h2>Verified live environment</h2>
+  <p class="lead-p">The reference implementation is backed by deployed resources, not screenshots of a hypothetical design.</p>
+  <div class="stats">
+    <div class="stat"><div class="v">Premium</div><div class="k">Databricks SKU</div></div>
+    <div class="stat"><div class="v">16.4</div><div class="k">DBR ML LTS</div></div>
+    <div class="stat"><div class="v">1</div><div class="k">Serving model</div></div>
+    <div class="stat"><div class="v">East US 2</div><div class="k">Region</div></div>
+  </div>
+  <div class="tbl-wrap"><table><thead><tr><th>Resource</th><th>Verified state</th></tr></thead><tbody>
+    <tr><td>Databricks workspace + Unity Catalog</td><td><span class="st new">SUCCEEDED</span></td></tr>
+    <tr><td>Lakeflow training pipeline</td><td><span class="st new">SUCCESS</span></td></tr>
+    <tr><td>Azure ML MLflow model v3</td><td><span class="st new">QUALITY PASSED</span></td></tr>
+    <tr><td>Managed online endpoint / green</td><td><span class="st new">ENTRA · 100% TRAFFIC · SMOKE PASSED</span></td></tr>
+  </tbody></table></div>
+  <p>Exact resource names, run IDs, endpoint state, and repeatable audit commands are recorded in <code>docs/deployment-evidence.md</code>. Credentials are intentionally excluded.</p>
+</section>
+<section id="questions">
+  <div class="sec-num">SECTION 8</div><h2>Open client decisions</h2>
+  <p class="lead-p">These questions change production topology, cost, and responsibility. The reference implementation does not guess their answers.</p>
+  <div class="qbox"><div class="qh"><span class="qn">Q1</span> Environment and residency boundaries</div><p class="ask">Which regions and subscriptions own dev, test, and prod? Are private endpoints and customer-managed keys mandatory?</p></div>
+  <div class="qbox"><div class="qh"><span class="qn">Q2</span> Real-time feature lookup</div><p class="ask">Will callers provide full feature vectors, or must the service retrieve latest entity features from an online store?</p></div>
+  <div class="qbox"><div class="qh"><span class="qn">Q3</span> SLO and scale</div><p class="ask">What are the p95 latency, throughput, availability, recovery, and cost targets?</p></div>
+  <div class="qbox"><div class="qh"><span class="qn">Q4</span> Ownership and approval</div><p class="ask">Who owns feature quality, model-risk approval, endpoint operations, incident response, and the business KPI?</p></div>
+  <div class="qbox"><div class="qh"><span class="qn">Q5</span> Client branding</div><p class="ask">No client brand was supplied. Replace the neutral Microsoft-aligned palette only after brand assets and usage approval are provided.</p></div>
+</section>
+<section id="glossary">
+  <div class="sec-num">REFERENCE</div><h2>Glossary</h2>
+  <div class="tbl-wrap"><table><thead><tr><th>Term</th><th>Meaning in this design</th></tr></thead><tbody>
+    <tr><td class="id">MLflow</td><td>Experiment and portable model contract.</td></tr>
+    <tr><td class="id">Unity Catalog</td><td>Governance and feature discovery layer.</td></tr>
+    <tr><td class="id">Feature Store</td><td>Primary-keyed, reusable feature registry.</td></tr>
+    <tr><td class="id">Quality gate</td><td>Policy that blocks an ineligible model version.</td></tr>
+    <tr><td class="id">Managed online endpoint</td><td>Azure ML managed real-time HTTPS serving.</td></tr>
+    <tr><td class="id">OIDC</td><td>Passwordless workload federation for GitHub Actions.</td></tr>
+    <tr><td class="id">PSI</td><td>Population Stability Index for distribution shift.</td></tr>
+  </tbody></table></div>
+</section>
+</div>
+<footer><div class="wrap"><span>Lakehouse to Live Endpoint · Client Architecture Brief · 2026</span><span>Source: verified repo + deployed Azure resources</span></div></footer>
+</main></div>
+<script>
+  window.addEventListener('scroll',()=>{
+    const s=document.documentElement,b=document.body;
+    const h=s.scrollHeight-s.clientHeight;
+    document.getElementById('progress').style.width=(((s.scrollTop||b.scrollTop)/h)*100)+'%';
+  });
+  const secs=[...document.querySelectorAll('section[id]')];
+  const links=[...document.querySelectorAll('nav a')];
+  const obs=new IntersectionObserver(es=>{
+    es.forEach(e=>{
+      if(e.isIntersecting){
+        links.forEach(l=>l.classList.remove('active'));
+        const a=document.querySelector('nav a[href="#'+e.target.id+'"]');
+        if(a)a.classList.add('active');
+      }
+    });
+  },{rootMargin:'-30% 0px -60% 0px'});
+  secs.forEach(s=>obs.observe(s));
+</script>
+
+<script>
+(function(){
+  // TODO: fill in real terms/definitions for this document. Keep keys as the
+  // exact casing you want matched/underlined in body text.
+  var GLOSSARY = {
+    "MLflow": "An open model-lifecycle API and packaging format used here for tracking, registration, and portable inference.",
+    "Unity Catalog": "Databricks governance layer for catalogs, schemas, tables, permissions, lineage, and feature discovery.",
+    "Feature Store": "A governed registry of reusable model features; this design uses an offline Unity Catalog feature table.",
+    "Quality gate": "An automated policy that blocks promotion when required model metrics are missing or below threshold.",
+    "Managed online endpoint": "Azure ML managed HTTPS serving with identity, traffic routing, scaling, and telemetry.",
+    "OIDC": "OpenID Connect federation used by GitHub Actions to access Azure without a stored Azure password.",
+    "PSI": "Population Stability Index, an explainable statistic used here to demonstrate feature-distribution drift."
+  };
+  var keys = Object.keys(GLOSSARY).sort(function(a,b){return b.length-a.length;});
+  function esc(s){return s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');}
+  var alt = keys.map(function(t){return esc(t).replace(/\s+/g,'[\\s\\u00A0]+');}).join('|');
+  var RX = new RegExp('(?<![\\w-])(' + alt + ')(?:s|es)?(?![\\w-])','gi');
+  var normMap = {};
+  keys.forEach(function(k){ normMap[k.toLowerCase().replace(/[\s\u00A0]+/g,' ')] = k; });
+  function canonical(raw){
+    var n = raw.toLowerCase().replace(/[\s\u00A0]+/g,' ');
+    if(normMap[n]) return normMap[n];
+    if(n.slice(-2)==='es' && normMap[n.slice(0,-2)]) return normMap[n.slice(0,-2)];
+    if(n.slice(-1)==='s' && normMap[n.slice(0,-1)]) return normMap[n.slice(0,-1)];
+    return null;
+  }
+  var SKIP = {A:1,CODE:1,PRE:1,SCRIPT:1,STYLE:1,H1:1,H2:1,H3:1,H4:1,SUMMARY:1,BUTTON:1,TH:1};
+  function decorate(){
+    var sections = document.querySelectorAll('main section[id]');
+    sections.forEach(function(section){
+      if(section.id==='glossary') return;
+      var used = {};
+      var walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT, {
+        acceptNode:function(n){
+          if(!n.nodeValue || !n.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+          var p = n.parentNode;
+          while(p && p!==section){
+            if(p.nodeType===1){
+              if(SKIP[p.tagName]) return NodeFilter.FILTER_REJECT;
+              if(p.classList && (p.classList.contains('term')||p.classList.contains('sec-num'))) return NodeFilter.FILTER_REJECT;
+            }
+            p = p.parentNode;
+          }
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      var targets = [];
+      while(walker.nextNode()) targets.push(walker.currentNode);
+      targets.forEach(function(node){
+        var text = node.nodeValue, m, last = 0, frag = null;
+        RX.lastIndex = 0;
+        while((m = RX.exec(text))){
+          var key = canonical(m[0]);
+          if(!key || used[key]) continue;
+          used[key] = 1;
+          if(!frag) frag = document.createDocumentFragment();
+          frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+          var span = document.createElement('span');
+          span.className = 'term';
+          span.setAttribute('tabindex','0');
+          span.setAttribute('data-tip', GLOSSARY[key]);
+          span.textContent = m[0];
+          frag.appendChild(span);
+          last = m.index + m[0].length;
+        }
+        if(frag){
+          frag.appendChild(document.createTextNode(text.slice(last)));
+          node.parentNode.replaceChild(frag, node);
+        }
+      });
+    });
+    var pop = document.getElementById('gloss-pop');
+    if(!pop){ pop = document.createElement('div'); pop.id = 'gloss-pop'; document.body.appendChild(pop); }
+    var cur = null;
+    function place(t){
+      var r = t.getBoundingClientRect();
+      pop.classList.remove('top','bottom');
+      pop.style.left = '0px'; pop.style.top = '0px';
+      var pw = pop.offsetWidth, ph = pop.offsetHeight, gap = 10, pad = 8;
+      var cx = r.left + r.width/2;
+      var left = Math.max(pad, Math.min(cx - pw/2, window.innerWidth - pw - pad));
+      var above = r.top > ph + gap + 4;
+      var top = above ? (r.top - ph - gap) : (r.bottom + gap);
+      pop.classList.add(above ? 'top' : 'bottom');
+      pop.style.left = left + 'px';
+      pop.style.top = Math.max(pad, top) + 'px';
+      var ax = Math.max(12, Math.min(cx - left, pw - 12));
+      pop.style.setProperty('--ax', ax + 'px');
+    }
+    function show(t){ cur = t; pop.textContent = t.getAttribute('data-tip') || ''; place(t); pop.classList.add('show'); }
+    function hide(){ cur = null; pop.classList.remove('show'); }
+    document.addEventListener('mouseover', function(e){
+      var t = e.target.closest ? e.target.closest('.term') : null;
+      if(t && t !== cur) show(t);
+    });
+    document.addEventListener('mouseout', function(e){
+      var t = e.target.closest ? e.target.closest('.term') : null;
+      if(t){ var to = e.relatedTarget; if(!(to && to.closest && to.closest('.term') === t)) hide(); }
+    });
+    document.addEventListener('focusin', function(e){
+      var t = e.target.closest ? e.target.closest('.term') : null; if(t) show(t);
+    });
+    document.addEventListener('focusout', hide);
+    window.addEventListener('scroll', function(){ if(cur) hide(); }, true);
+    window.addEventListener('resize', hide);
+  }
+  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded', decorate);
+  else decorate();
+})();
+</script>
+</body>
+</html>

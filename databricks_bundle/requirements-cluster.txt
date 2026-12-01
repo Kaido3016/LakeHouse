@@ -1,0 +1,26 @@
+# Cluster-scoped Python library requirements for the workshop Databricks
+# cluster (installed via Libraries tab -> PyPI, or as a bundle environment
+# spec). Kept separate from pyproject.toml's [project.optional-dependencies]
+# "azure" extra so the cluster init is a single flat list a facilitator can
+# paste into the Databricks UI if not using the bundle's environment key.
+#
+# azureml-mlflow is the package that actually knows how to authenticate
+# MLflow against an Azure ML tracking/registry URI - nothing on the
+# Databricks side provides this.
+azureml-mlflow>=1.62,<2.0
+azure-ai-ml>=1.34,<2.0
+azure-identity>=1.25,<2.0
+# DBR 16.4 LTS ML includes this supported pair. Do not override them with a
+# newer feature-engineering client: the client/runtime matrix is intentional.
+mlflow==2.21.3
+databricks-feature-engineering==0.10.2
+scikit-learn>=1.4,<2.0
+pandas>=2.0,<3.0
+numpy>=1.26,<3.0
+matplotlib>=3.8,<4.0
+seaborn>=0.13,<1.0
+# 2026 requirement: both packages below must be present in the model's
+# logged environment for Azure ML's no-code MLflow deployment path to
+# generate a working scoring container when conda deps are user-specified.
+azureml-inference-server-http>=1.5,<2.0
+azureml-ai-monitoring>=1.0,<2.0

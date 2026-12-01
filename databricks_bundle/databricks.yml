@@ -1,0 +1,127 @@
+# Databricks bundle root configuration.
+# Deploy with the standard bundle CLI verbs:
+#   databricks bundle validate -t dev
+#   databricks bundle deploy   -t dev
+#   databricks bundle run mlops_workshop_pipeline -t dev
+#   databricks bundle destroy  -t dev
+#
+# Requires Databricks CLI v0.218.0 or newer. Check with `databricks version`.
+bundle:
+  name: mlops_workshop
+
+# All identifiers are supplied via variables (CLI --var, a *.tfvars-style
+# variable override file, or environment-derived defaults) - never hard-coded
+# subscription/tenant/workspace IDs in this repo.
+variables:
+  catalog_name:
+    description: Unity Catalog catalog used for the workshop's Delta tables.
+    default: main
+  schema_name:
+    description: Unity Catalog schema used for the workshop's Delta tables.
+    default: mlops_workshop
+  azure_subscription_id:
+    description: Azure subscription ID containing the target Azure ML workspace.
+  azure_tenant_id:
+    description: Microsoft Entra tenant ID used by the Azure ML job service principal.
+  azure_client_id:
+    description: Application client ID used by Databricks jobs to authenticate to Azure ML.
+    default: ""
+  azure_resource_group:
+    description: Resource group containing the target Azure ML workspace.
+  azureml_workspace_name:
+    description: Azure ML workspace name that owns MLflow tracking + the model registry.
+  azureml_tracking_uri:
+    description: >-
+      Explicit Azure ML MLflow tracking URI. Required for the short-lived
+      workshop-token validation path; production can resolve it through the
+      Azure ML SDK and service-principal authentication.
+    default: ""
+  mlflow_run_id:
+    description: >-
+      Existing Azure ML run ID resumed by the short-lived workshop-token path.
+      The token and run ID are validation-only inputs, not production identity.
+    default: ""
+  model_name:
+    description: Name the trained model is registered under in the Azure ML workspace registry.
+    default: mlops-workshop-classifier
+  dataset_source:
+    description: "'breast_cancer' (sklearn built-in, default) or 'synthetic' (make_classification)."
+    default: breast_cancer
+  node_type_id:
+    description: Cluster node type for workshop job clusters. Change for your region/SKU quota.
+    default: Standard_D4ads_v6
+  spark_version:
+    description: Databricks Runtime version for job clusters. Pin explicitly for reproducibility.
+    default: 16.4.x-cpu-ml-scala2.12
+  quality_gate_min_accuracy:
+    default: "0.90"
+  quality_gate_min_f1:
+    default: "0.90"
+  quality_gate_min_roc_auc:
+    default: "0.95"
+  azure_client_secret_scope:
+    description: >-
+      Name of the Databricks secret scope created in Lab 2, holding an
+      azure-client-secret key for unattended MLflow auth against Azure ML.
+      The scope and key are required before running the bundle job.
+    default: mlops-workshop-secrets
+  azureml_tracking_token_secret_key:
+    description: >-
+      Databricks secret key containing a short-lived Azure ML access token for
+      live workshop validation when tenant policy blocks app registration.
+    default: azureml-access-token
+  prod_run_as:
+    description: >-
+      Application (client) ID of the Databricks OAuth M2M service principal
+      used to run this bundle unattended in the "prod" target (CI/CD only).
+      Supply via `--var="prod_run_as=<app-id>"`; never commit a real value.
+    default: ""
+
+# Resource definitions (Lakeflow Job orchestrating the five training-side labs)
+# live under resources/ and are included here rather than inlined, so each
+# resource type has its own reviewable file.
+include:
+  - resources/*.yml
+
+# Builds the shared `mlops_workshop` library (databricks_bundle/src/mlops_workshop)
+# into a wheel that is installed as a cluster library by the job in
+# resources/ml_pipeline.job.yml. `path: ..` is an explicit, unambiguous
+# relative path from this bundle root to the repository root, which is
+# required under the stricter path resolution enforced since Databricks CLI
+# 0.266+ (no more silent fallback on ambiguous relative paths).
+artifacts:
+  mlops_workshop:
+    type: whl
+    path: .
+    build: python3 -m pip wheel .. --no-deps -w dist
+
+# NOTE ON SCOPE: this bundle intentionally does NOT declare a Databricks-side
+# `experiments:` or `registered_models:` resource. Tracking and the model
+# registry are configured, at the notebook level, to point *exclusively* at
+# the Azure ML workspace (see mlops_workshop.mlflow_utils and
+# docs/architecture.md - "Tracking and registry are exclusive to Azure ML").
+# Declaring a parallel Databricks-hosted experiment/registry resource here
+# would create objects that are never actually used by the training
+# notebooks and would misrepresent the architecture - so we deliberately
+# leave it out rather than include unused/decorative resources.
+targets:
+  dev:
+    default: true
+    mode: development
+    # workspace.host is intentionally omitted: use `databricks configure` /
+    # `databricks auth login --host <workspace-url>` (U2M, workshop default)
+    # or the DATABRICKS_HOST + DATABRICKS_CLIENT_ID/DATABRICKS_CLIENT_SECRET
+    # env vars (OAuth M2M, CI/production) rather than a literal host here.
+    run_as:
+      user_name: ${workspace.current_user.userName}
+    variables:
+      schema_name: mlops_workshop_dev
+
+  prod:
+    mode: production
+    run_as:
+      # Set via `databricks bundle deploy -t prod --var="prod_run_as=<sp-app-id>"`
+      # or a target-specific variable override file - never committed here.
+      service_principal_name: ${var.prod_run_as}
+    variables:
+      schema_name: mlops_workshop_prod

@@ -1,0 +1,19 @@
+$schema: https://azuremlschemas.azureedge.net/latest/managedOnlineDeployment.schema.json
+name: blue
+endpoint_name: mlops-workshop-endpoint
+# Example coordinate. scripts/deploy_endpoint.py resolves the newest approved version.
+model: azureml:mlops-workshop-classifier:1
+instance_type: Standard_DS3_v2
+instance_count: 1
+app_insights_enabled: true
+data_collector:
+  collections:
+    model_inputs:
+      enabled: 'true'
+    model_outputs:
+      enabled: 'true'
+  sampling_rate: 1.0
+  rolling_rate: hour
+request_settings:
+  request_timeout_ms: 5000
+  max_concurrent_requests_per_instance: 1
