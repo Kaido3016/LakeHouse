@@ -4,7 +4,7 @@
     &nbsp;&nbsp;&nbsp;&nbsp;
     <img src="docs/assets/azure-machine-learning.svg" alt="Azure Machine Learning" width="72" />
   </p>
-  <h1>Lakehouse to Live Endpoint</h1>
+  <h1>Lakehouse</h1>
   <p><strong>A client-ready Azure Databricks × Azure Machine Learning MLOps reference implementation</strong></p>
   <p>Unity Catalog feature engineering · MLflow lifecycle · governed quality gates · Azure ML managed serving · GitHub Actions</p>
   <p>
